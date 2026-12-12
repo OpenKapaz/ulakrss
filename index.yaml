@@ -5,6 +5,56 @@ entries:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
         - kind: added
+          description: Selectable AI Provider dropdown in Settings and Admin panels with dynamic Base URL hints
+        - kind: added
+          description: Automatic /v1 suffix normalization for OpenAI-compatible AI provider base URLs
+      artifacthub.io/containsSecurityUpdates: "false"
+      artifacthub.io/images: |
+        - name: ulakrss
+          image: ghcr.io/mmtechslv/ulakrss:0.5.0-alpha
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Source
+          url: https://github.com/mmtechslv/ulakrss
+        - name: Documentation
+          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+        - name: Issues
+          url: https://github.com/mmtechslv/ulakrss/issues
+      artifacthub.io/prerelease: "true"
+    apiVersion: v2
+    appVersion: 0.5.0-alpha
+    created: "2026-12-12T19:44:05.290084959Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
+      hub
+    digest: 9c9f9d5596bb019b5c719ea45781026fc16e135121ad83ccaf98336daac07fe0
+    home: https://github.com/mmtechslv/ulakrss
+    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    keywords:
+    - rss
+    - ai
+    - mcp
+    - fastapi
+    - weasyprint
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: mmtechslv
+      url: https://github.com/mmtechslv
+    name: ulakrss
+    sources:
+    - https://github.com/mmtechslv/ulakrss
+    type: application
+    urls:
+    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.5.0-alpha/ulakrss-0.5.0-alpha.tgz
+    version: 0.5.0-alpha
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
           description: Action Queue Web UI view with live badge and mid-run cancellation for AI digests and PDF archives
         - kind: added
           description: 3-second Refresh Digest cooldown debounce and backend active-snapshot deduplication
@@ -107,4 +157,4 @@ entries:
     urls:
     - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.3.0-alpha/ulakrss-0.3.0-alpha.tgz
     version: 0.3.0-alpha
-generated: "2026-12-10T19:43:27.01235454Z"
+generated: "2026-12-12T19:44:05.29009904Z"
