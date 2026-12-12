@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.auth.dependencies import AuthContext, require_scope
 from ulakrss.config import Settings, get_settings
+from ulakrss.db.models import ArchivedChat, utcnow
 from ulakrss.db.session import get_db_session
-from ulakrss.schemas.ai import ChatStreamRequest
+from ulakrss.schemas.ai import (
+    ArchivedChatCreate,
+    ArchivedChatMessage,
+    ArchivedChatRead,
+    ArchivedChatSummary,
+    ChatStreamRequest,
+)
 from ulakrss.services.ai.chat import build_chat_messages, retrieve_chat_context
 from ulakrss.services.ai.dashboards import AIConfigMissingError, resolve_user_ai_config
 from ulakrss.services.ai.llm import LiteLLMClient, LLMClient, LLMServiceError
@@ -107,3 +116,124 @@ async def stream_chat(
         media_type="text/event-stream",
         headers=SSE_HEADERS,
     )
+
+
+def _derive_archive_title(body: ArchivedChatCreate) -> str:
+    if body.title and body.title.strip():
+        return body.title.strip()[:255]
+    for msg in body.messages:
+        if msg.role == "user" and msg.content.strip():
+            first_line = msg.content.strip().splitlines()[0]
+            return (first_line[:77] + "...") if len(first_line) > 80 else first_line
+    return "Archived Chat"
+
+
+def _to_archive_summary(row: ArchivedChat) -> ArchivedChatSummary:
+    return ArchivedChatSummary(
+        id=row.id,
+        title=row.title,
+        message_count=len(row.messages_json or []),
+        timeframe_days=row.timeframe_days,
+        scoped_feed_ids=row.scoped_feed_ids,
+        scoped_tags=row.scoped_tags,
+        created_at=row.created_at,
+    )
+
+
+def _to_archive_read(row: ArchivedChat) -> ArchivedChatRead:
+    messages = [ArchivedChatMessage.model_validate(m) for m in (row.messages_json or [])]
+    return ArchivedChatRead(
+        id=row.id,
+        title=row.title,
+        message_count=len(messages),
+        timeframe_days=row.timeframe_days,
+        scoped_feed_ids=row.scoped_feed_ids,
+        scoped_tags=row.scoped_tags,
+        created_at=row.created_at,
+        messages=messages,
+    )
+
+
+@router.post("/archives", response_model=ArchivedChatRead, status_code=status.HTTP_201_CREATED)
+async def archive_chat(
+    body: ArchivedChatCreate,
+    auth: AuthContext = Depends(require_scope("ai:write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ArchivedChatRead:
+    """Persist an opt-in read-only snapshot of a chat session for later viewing."""
+    scoped_tags = (
+        [t.strip().lstrip("#").lower() for t in body.scoped_tags if t.strip()]
+        if body.scoped_tags
+        else None
+    )
+    row = ArchivedChat(
+        user_id=auth.user.id,
+        title=_derive_archive_title(body),
+        messages_json=[m.model_dump(mode="json") for m in body.messages],
+        timeframe_days=body.timeframe_days,
+        scoped_feed_ids=(
+            [str(fid) for fid in body.scoped_feed_ids] if body.scoped_feed_ids else None
+        ),
+        scoped_tags=scoped_tags or None,
+        created_at=utcnow(),
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return _to_archive_read(row)
+
+
+@router.get("/archives", response_model=list[ArchivedChatSummary])
+async def list_archived_chats(
+    limit: int = Query(default=50, ge=1, le=100),
+    auth: AuthContext = Depends(require_scope("ai:read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[ArchivedChatSummary]:
+    """List read-only archived chats owned by the authenticated user."""
+    stmt = (
+        select(ArchivedChat)
+        .where(ArchivedChat.user_id == auth.user.id)
+        .order_by(ArchivedChat.created_at.desc())
+        .limit(limit)
+    )
+    rows = (await session.execute(stmt)).scalars().all()
+    return [_to_archive_summary(r) for r in rows]
+
+
+@router.get("/archives/{archive_id}", response_model=ArchivedChatRead)
+async def get_archived_chat(
+    archive_id: UUID,
+    auth: AuthContext = Depends(require_scope("ai:read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ArchivedChatRead:
+    """Fetch a single read-only archived chat owned by the authenticated user."""
+    stmt = select(ArchivedChat).where(
+        ArchivedChat.id == archive_id,
+        ArchivedChat.user_id == auth.user.id,
+    )
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Archived chat not found."
+        )
+    return _to_archive_read(row)
+
+
+@router.delete("/archives/{archive_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_archived_chat(
+    archive_id: UUID,
+    auth: AuthContext = Depends(require_scope("ai:write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    """Delete an archived chat owned by the authenticated user."""
+    stmt = select(ArchivedChat).where(
+        ArchivedChat.id == archive_id,
+        ArchivedChat.user_id == auth.user.id,
+    )
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Archived chat not found."
+        )
+    await session.delete(row)
+    await session.commit()

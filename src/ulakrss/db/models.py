@@ -315,6 +315,8 @@ class Dashboard(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     feed_ids: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
+    categories: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
+    tags: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
     timeframe_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     auto_schedule_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     schedule_cron: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -393,3 +395,21 @@ class EntryArchive(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
 
     entry: Mapped["Entry"] = relationship(back_populates="archives")
+
+
+class ArchivedChat(Base):
+    """Opt-in read-only snapshot of a user's ephemeral chat session (never resumable)."""
+
+    __tablename__ = "archived_chats"
+    __table_args__ = (Index("ix_archived_chats_user_created", "user_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    messages_json: Mapped[list[dict[str, Any]]] = mapped_column(JSONBVariant, nullable=False)
+    timeframe_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scoped_feed_ids: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
+    scoped_tags: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
