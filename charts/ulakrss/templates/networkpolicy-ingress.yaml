@@ -1,0 +1,147 @@
+{{- if .Values.networkPolicy.ingress.enabled }}
+{{- $controllerPeers := .Values.networkPolicy.ingress.controllerPeers | default (list) }}
+{{- $emitted := false }}
+
+{{- if and .Values.web.enabled .Values.networkPolicy.ingress.web.enabled }}
+{{- $webPeers := list }}
+{{- if gt (len (.Values.networkPolicy.ingress.web.from | default (list))) 0 }}
+{{- $webPeers = .Values.networkPolicy.ingress.web.from }}
+{{- else if .Values.ingress.enabled }}
+{{- $webPeers = $controllerPeers }}
+{{- end }}
+{{- $webPeers = concat $webPeers (.Values.networkPolicy.ingress.web.extraFrom | default (list)) }}
+{{- $webExtraRules := .Values.networkPolicy.ingress.web.extraRules | default (list) }}
+{{- $emitted = true }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ulakrss.fullname" . }}-web-ingress
+  labels:
+    {{- include "ulakrss.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "ulakrss.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: web
+  policyTypes:
+    - Ingress
+  {{- if and (eq (len $webPeers) 0) (eq (len $webExtraRules) 0) }}
+  ingress: []
+  {{- else }}
+  ingress:
+    {{- if gt (len $webPeers) 0 }}
+    - from:
+        {{- toYaml $webPeers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.port }}
+    {{- end }}
+    {{- with $webExtraRules }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- if .Values.networkPolicy.ingress.api.enabled }}
+{{- $allowMcp := and .Values.mcp.enabled .Values.networkPolicy.ingress.api.allowFromMcp }}
+{{- $apiPeers := list }}
+{{- if gt (len (.Values.networkPolicy.ingress.api.from | default (list))) 0 }}
+{{- $apiPeers = .Values.networkPolicy.ingress.api.from }}
+{{- else if .Values.apiIngress.enabled }}
+{{- $apiPeers = $controllerPeers }}
+{{- end }}
+{{- $apiPeers = concat $apiPeers (.Values.networkPolicy.ingress.api.extraFrom | default (list)) }}
+{{- $apiExtraRules := .Values.networkPolicy.ingress.api.extraRules | default (list) }}
+{{- if $emitted }}
+---
+{{- end }}
+{{- $emitted = true }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ulakrss.fullname" . }}-api-ingress
+  labels:
+    {{- include "ulakrss.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "ulakrss.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: api
+  policyTypes:
+    - Ingress
+  {{- if and (not $allowMcp) (eq (len $apiPeers) 0) (eq (len $apiExtraRules) 0) }}
+  ingress: []
+  {{- else }}
+  ingress:
+    {{- if $allowMcp }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "ulakrss.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: mcp
+      ports:
+        - protocol: TCP
+          port: {{ .Values.api.port }}
+    {{- end }}
+    {{- if gt (len $apiPeers) 0 }}
+    - from:
+        {{- toYaml $apiPeers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.api.port }}
+    {{- end }}
+    {{- with $apiExtraRules }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- if and .Values.mcp.enabled .Values.networkPolicy.ingress.mcp.enabled }}
+{{- $mcpPeers := list }}
+{{- if gt (len (.Values.networkPolicy.ingress.mcp.from | default (list))) 0 }}
+{{- $mcpPeers = .Values.networkPolicy.ingress.mcp.from }}
+{{- else if .Values.mcp.ingress.enabled }}
+{{- $mcpPeers = $controllerPeers }}
+{{- end }}
+{{- $mcpPeers = concat $mcpPeers (.Values.networkPolicy.ingress.mcp.extraFrom | default (list)) }}
+{{- $mcpExtraRules := .Values.networkPolicy.ingress.mcp.extraRules | default (list) }}
+{{- if $emitted }}
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ulakrss.fullname" . }}-mcp-ingress
+  labels:
+    {{- include "ulakrss.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "ulakrss.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: mcp
+  policyTypes:
+    - Ingress
+  {{- if and (eq (len $mcpPeers) 0) (eq (len $mcpExtraRules) 0) }}
+  ingress: []
+  {{- else }}
+  ingress:
+    {{- if gt (len $mcpPeers) 0 }}
+    - from:
+        {{- toYaml $mcpPeers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.mcp.port }}
+    {{- end }}
+    {{- with $mcpExtraRules }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}

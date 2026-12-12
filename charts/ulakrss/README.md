@@ -53,7 +53,7 @@ helm upgrade --install ulakrss ulakrss/ulakrss \
 
 ```bash
 helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
-  --version 0.6.0-alpha \
+  --version 0.7.0-alpha \
   --namespace ulakrss --create-namespace \
   --set postgresql.enabled=true \
   --set postgresql.auth.password="change-me-strong-password" \
@@ -141,7 +141,7 @@ archiveStorage:
 Install or upgrade:
 ```bash
 helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
-  --version 0.6.0-alpha \
+  --version 0.7.0-alpha \
   --namespace ulakrss --create-namespace \
   -f my-values.yaml
 ```
@@ -151,7 +151,7 @@ helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
 Single-node clusters (`local-path` StorageClass) support `ReadWriteOnce` PVCs instead of `ReadWriteMany`:
 ```bash
 helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
-  --version 0.6.0-alpha \
+  --version 0.7.0-alpha \
   --namespace ulakrss --create-namespace \
   --set postgresql.enabled=true \
   --set postgresql.auth.password="dev-password" \
@@ -211,7 +211,60 @@ helm upgrade --install ulakrss charts/ulakrss --namespace ulakrss --create-names
 | `archiveStorage.filesystem.accessModes` | `["ReadWriteMany"]` | PVC access mode (override to `ReadWriteOnce` on single-node clusters) |
 | `archiveStorage.s3.*` | — | S3 endpoint, bucket, region, and `existingSecret` (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`) |
 | `networkPolicy.enabled` | `false` | Optional default-deny egress `NetworkPolicy` |
+| `networkPolicy.ingress.enabled` | `false` | Optional default-deny per-component ingress `NetworkPolicy` (`-web-ingress`, `-api-ingress`, `-mcp-ingress`) |
 | `podSecurityContext.runAsUser` | `10001` | Non-root UID matching the `ulakrss` image user |
+
+---
+
+## Ingress NetworkPolicy & Proxy Trust Boundary
+
+Chart-managed ingress isolation is **opt-in and off by default** (`networkPolicy.ingress.enabled: false`) so existing upgrades never drop traffic unexpectedly. When enabled, the chart renders separate `NetworkPolicy` objects per component using release labels and each component's **container port** (`8080` for Web, `8000` for API, `8001` for MCP — never Service port `80`):
+
+- `<fullname>-web-ingress`
+- `<fullname>-api-ingress` (automatically allows same-release `mcp` pods when `mcp.enabled=true` and `networkPolicy.ingress.api.allowFromMcp=true`)
+- `<fullname>-mcp-ingress`
+
+### k3s / Traefik Example
+
+The chart **never infers** ingress controller pod identity from `ingressClassName`. Configure `networkPolicy.ingress.controllerPeers` explicitly, placing `namespaceSelector` and `podSelector` inside the **same** peer entry so Kubernetes ANDs them together:
+
+```yaml
+networkPolicy:
+  ingress:
+    enabled: true
+    controllerPeers:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+    # Optional: allow additional internal callers (e.g. another namespace) to reach MCP or API
+    # api:
+    #   extraFrom:
+    #     - namespaceSelector:
+    #         matchLabels:
+    #           kubernetes.io/metadata.name: monitoring
+    # mcp:
+    #   extraFrom:
+    #     - namespaceSelector:
+    #         matchLabels:
+    #           kubernetes.io/metadata.name: agents
+```
+
+> **Selector Note:** Putting `namespaceSelector` and `podSelector` in two separate list items (`- namespaceSelector: ...` and `- podSelector: ...`) creates an **OR** rule, which would allow every pod in `kube-system`. Keep them in a single `-` item.
+
+### Proxy Trust Boundary (`trustedProxyIps` vs `NetworkPolicy`)
+
+- **`networkPolicy.ingress`** operates at **L3/L4**: it restricts which cluster pods or CIDRs can open TCP connections to `web`, `api`, and `mcp` container ports.
+- **`config.trustedProxyIps`** operates at **L7 (application layer)**: it tells `ulakrss-api` which immediate peer IPs are trusted to supply `X-Forwarded-For` / `X-Real-IP` headers (used for auth rate limiting and `adminLoginAllowedIps` checks).
+- **Upstream Load Balancers:** Neither `trustedProxyIps` nor `NetworkPolicy` can recover the original client IP if an upstream load balancer or Kubernetes `Service` has already SNAT/masked it (for example, `externalTrafficPolicy: Cluster` instead of `Local`, or a reverse proxy without `PROXY` protocol / forwarded headers enabled).
+
+### Migrating Off a Manual `ulakrss-ingress` Policy
+
+1. Enable `networkPolicy.ingress.enabled=true` with your `controllerPeers` — the chart creates distinct `-web-ingress`, `-api-ingress`, and `-mcp-ingress` policies.
+2. Verify traffic through Traefik (and internal MCP → API calls if `mcp.enabled=true`).
+3. Remove your manually managed `ulakrss-ingress` policy once verified.
 
 ---
 
@@ -219,7 +272,7 @@ helm upgrade --install ulakrss charts/ulakrss --namespace ulakrss --create-names
 
 ```bash
 # Inspect chart metadata or default values
-helm show values oci://ghcr.io/mmtechslv/charts/ulakrss --version 0.6.0-alpha
+helm show values oci://ghcr.io/mmtechslv/charts/ulakrss --version 0.7.0-alpha
 
 # Upgrade to a new release
 helm upgrade ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \

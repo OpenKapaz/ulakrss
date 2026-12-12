@@ -4,6 +4,12 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0-alpha] - 2026-12-13
+
+### Added
+- **Opt-In Per-Component Helm Ingress NetworkPolicies (`networkpolicy-ingress.yaml`):** Added separate chart-managed ingress policies (`<fullname>-web-ingress`, `<fullname>-api-ingress`, `<fullname>-mcp-ingress`) kept off by default (`networkPolicy.ingress.enabled: false`) for safe upgrades, targeting each component's container port (`8080`/`8000`/`8001`).
+- **Explicit Ingress Peers & MCP Internal Path:** Added `networkPolicy.ingress.controllerPeers` (never inferred from `ingressClassName`) with a k3s/Traefik example placing `namespaceSelector` and `podSelector` in the same peer entry, explicit same-release MCP → API ingress rule when `mcp.enabled=true`, proxy trust boundary documentation (`trustedProxyIps` vs `NetworkPolicy` vs load balancer SNAT), and Helm template rendering tests (`tests/test_helm_networkpolicy.py`).
+
 ## [0.6.0-alpha] - 2026-12-12
 
 ### Added
