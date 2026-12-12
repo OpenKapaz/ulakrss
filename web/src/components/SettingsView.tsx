@@ -15,6 +15,7 @@ import {
 import { type FormEvent, useEffect, useState } from "react";
 
 import {
+  AI_PROVIDER_OPTIONS,
   apiClient,
   type AIConfig,
   type AIConfigTestResult,
@@ -265,13 +266,19 @@ export function SettingsView({
                   <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="ai-provider">Provider</Label>
-                <Input
+                <select
                   id="ai-provider"
                   value={provider}
                   onChange={(e) => setProvider(e.target.value)}
-                  placeholder="openai / anthropic / gemini / ollama"
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   required
-                />
+                >
+                  {AI_PROVIDER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="ai-model">Model Name</Label>
@@ -279,19 +286,22 @@ export function SettingsView({
                   id="ai-model"
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
-                  placeholder="gpt-4o-mini / gemini-2.5-flash"
+                  placeholder="gpt-4.1-mini / gemini-2.5-flash"
                   required
                 />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="ai-base-url">Base URL (optional, for Ollama/vLLM)</Label>
+              <Label htmlFor="ai-base-url">Base URL (optional, /v1 auto-added for OpenAI-compatible)</Label>
               <Input
                 id="ai-base-url"
                 type="url"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="http://ollama:11434"
+                placeholder={
+                  AI_PROVIDER_OPTIONS.find((opt) => opt.value === provider)?.baseUrlPlaceholder ??
+                  "https://api.openai.com/v1"
+                }
               />
             </div>
             <div className="space-y-1.5">

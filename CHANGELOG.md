@@ -4,6 +4,12 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0-alpha] - 2026-12-12
+
+### Added
+- **Selectable AI Provider Dropdown:** Replaced the free-text provider input in both personal **Settings** (`SettingsView`) and **Admin → Global AI Providers** (`AdminView`) with a curated provider `<select>` dropdown (`OpenAI / OpenAI-Compatible`, `Anthropic`, `Google Gemini`, `Ollama`, `OpenRouter`, `Groq`, `Mistral AI`, `DeepSeek`, `xAI`, `Azure OpenAI`, `AWS Bedrock`, `Custom OpenAI-Compatible`) and dynamic Base URL placeholders.
+- **Automatic `/v1` Base URL Suffix:** Automatically appends `/v1` when missing on root-path URLs for OpenAI-compatible providers (`openai`, `openai_compatible`, `vllm`, `litellm`, `groq`, `deepseek`, `xai`) both on save (`POST`/`PATCH`) and at runtime in `LiteLLMClient`.
+
 ## [0.4.0-alpha] - 2026-12-10
 
 ### Added

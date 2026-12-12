@@ -25,6 +25,7 @@ import {
   type AdminDiagnostics,
   type AdminUser,
   type AdminUserList,
+  AI_PROVIDER_OPTIONS,
   type AIConfigTestResult,
   type AIGroup,
   apiClient,
@@ -709,13 +710,19 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="ga-provider">Provider</Label>
-                      <Input
+                      <select
                         id="ga-provider"
                         value={gaProvider}
                         onChange={(e) => setGaProvider(e.target.value)}
-                        placeholder="openai"
+                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                         required
-                      />
+                      >
+                        {AI_PROVIDER_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -725,7 +732,7 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                         id="ga-model"
                         value={gaModel}
                         onChange={(e) => setGaModel(e.target.value)}
-                        placeholder="gpt-4o-mini"
+                        placeholder="gpt-4.1-mini"
                         required
                       />
                     </div>
@@ -736,7 +743,10 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                         type="url"
                         value={gaBaseUrl}
                         onChange={(e) => setGaBaseUrl(e.target.value)}
-                        placeholder="https://api.openai.com/v1"
+                        placeholder={
+                          AI_PROVIDER_OPTIONS.find((opt) => opt.value === gaProvider)
+                            ?.baseUrlPlaceholder ?? "https://api.openai.com/v1"
+                        }
                       />
                     </div>
                   </div>

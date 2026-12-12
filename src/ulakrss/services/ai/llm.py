@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 import litellm
@@ -25,6 +26,22 @@ from ulakrss.schemas.ai import DashboardDigest
 
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 _LITELLM_SSRF_GUARD_INSTALLED = False
+_OPENAI_V1_PROVIDERS = frozenset(
+    {"openai", "openai_compatible", "vllm", "litellm", "groq", "deepseek", "xai"}
+)
+
+
+def normalize_llm_base_url(provider: str, base_url: str | None) -> str | None:
+    """Append `/v1` automatically for OpenAI-compatible providers when path is empty."""
+    if base_url is None:
+        return None
+    cleaned = base_url.strip().rstrip("/")
+    if not cleaned:
+        return None
+    parsed = urlsplit(cleaned)
+    if provider.strip().lower() in _OPENAI_V1_PROVIDERS and parsed.path in ("", "/"):
+        return f"{cleaned}/v1"
+    return cleaned
 
 
 def install_litellm_ssrf_transport_guard() -> None:
@@ -172,7 +189,7 @@ class LiteLLMClient:
         if config.api_key:
             kwargs["api_key"] = config.api_key
         if config.base_url:
-            kwargs["api_base"] = config.base_url
+            kwargs["api_base"] = normalize_llm_base_url(config.provider, config.base_url)
 
         allowed_token = _ACTIVE_ALLOWED_ENDPOINTS_VAR.set(allowed)
         resolver_token = _ACTIVE_RESOLVER_VAR.set(self._resolver)
@@ -232,7 +249,7 @@ class LiteLLMClient:
         if config.api_key:
             kwargs["api_key"] = config.api_key
         if config.base_url:
-            kwargs["api_base"] = config.base_url
+            kwargs["api_base"] = normalize_llm_base_url(config.provider, config.base_url)
 
         allowed_token = _ACTIVE_ALLOWED_ENDPOINTS_VAR.set(allowed)
         resolver_token = _ACTIVE_RESOLVER_VAR.set(self._resolver)
@@ -283,7 +300,7 @@ class LiteLLMClient:
         if config.api_key:
             kwargs["api_key"] = config.api_key
         if config.base_url:
-            kwargs["api_base"] = config.base_url
+            kwargs["api_base"] = normalize_llm_base_url(config.provider, config.base_url)
 
         allowed_token = _ACTIVE_ALLOWED_ENDPOINTS_VAR.set(allowed)
         resolver_token = _ACTIVE_RESOLVER_VAR.set(self._resolver)
@@ -328,7 +345,7 @@ class LiteLLMClient:
         if config.api_key:
             kwargs["api_key"] = config.api_key
         if config.base_url:
-            kwargs["api_base"] = config.base_url
+            kwargs["api_base"] = normalize_llm_base_url(config.provider, config.base_url)
 
         allowed_token = _ACTIVE_ALLOWED_ENDPOINTS_VAR.set(allowed)
         resolver_token = _ACTIVE_RESOLVER_VAR.set(self._resolver)
