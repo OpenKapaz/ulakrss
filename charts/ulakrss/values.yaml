@@ -200,3 +200,45 @@ networkPolicy:
   allowPublicWebEgress: true
   # Additional egress rules for external PostgreSQL, Authentik/OIDC, S3, or private LLM hosts.
   extraEgressRules: []
+  # Optional default-deny ingress isolation (kept off by default for safe upgrades).
+  # Independent of `networkPolicy.enabled` (egress). Generates separate NetworkPolicies
+  # per component (`<fullname>-web-ingress`, `<fullname>-api-ingress`, `<fullname>-mcp-ingress`)
+  # targeting each component's container port (never Service port 80).
+  ingress:
+    enabled: false
+    # Explicit ingress controller peer selector(s). NEVER inferred from ingressClassName.
+    # Put namespaceSelector and podSelector in the SAME peer entry so both must match.
+    # Applied to a component when its chart Ingress is enabled and its component `from`
+    # list is empty.
+    #
+    # Example for k3s / Traefik:
+    # controllerPeers:
+    #   - namespaceSelector:
+    #       matchLabels:
+    #         kubernetes.io/metadata.name: kube-system
+    #     podSelector:
+    #       matchLabels:
+    #         app.kubernetes.io/name: traefik
+    controllerPeers: []
+    web:
+      enabled: true
+      # Explicit peer override (used even if `ingress.enabled=false`, e.g. Traefik IngressRoute)
+      from: []
+      extraFrom: []
+      extraRules: []
+    api:
+      enabled: true
+      # Explicitly allow this release's MCP pods to reach API on `api.port` when `mcp.enabled=true`
+      allowFromMcp: true
+      # Explicit peer override (falls back to `controllerPeers` when `apiIngress.enabled=true`)
+      from: []
+      # Additional internal callers (e.g. monitoring, internal services)
+      extraFrom: []
+      extraRules: []
+    mcp:
+      enabled: true
+      # Explicit peer override (falls back to `controllerPeers` when `mcp.ingress.enabled=true`)
+      from: []
+      # Additional internal callers allowed to reach MCP on `mcp.port`
+      extraFrom: []
+      extraRules: []
