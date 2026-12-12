@@ -62,7 +62,7 @@ from ulakrss.schemas.auth import (
     JobQueueSummary,
     UserRead,
 )
-from ulakrss.services.ai.llm import LLMClient
+from ulakrss.services.ai.llm import LLMClient, normalize_llm_base_url
 from ulakrss.services.tagging import (
     get_or_create_system_settings,
     global_config_to_resolved,
@@ -544,7 +544,8 @@ async def create_global_ai_config(
     url_validator: LLMURLValidator = Depends(get_llm_url_validator),
 ) -> GlobalAIConfigRead:
     """Create a global AI provider config for managed users and/or global auto-tagging."""
-    base_url = str(body.base_url).rstrip("/") if body.base_url else None
+    provider = body.provider.strip().lower()
+    base_url = normalize_llm_base_url(provider, str(body.base_url) if body.base_url else None)
     if base_url:
         try:
             await url_validator(base_url, settings)
@@ -629,7 +630,10 @@ async def update_global_ai_config(
     if "model_name" in updates and updates["model_name"] is not None:
         cfg.model_name = str(updates["model_name"]).strip()
     if "base_url" in updates:
-        next_base_url = str(updates["base_url"]).rstrip("/") if updates["base_url"] else None
+        next_base_url = normalize_llm_base_url(
+            cfg.provider,
+            str(updates["base_url"]) if updates["base_url"] else None,
+        )
         if next_base_url:
             try:
                 await url_validator(next_base_url, settings)

@@ -187,6 +187,75 @@ export interface AIConfig {
   has_api_key: boolean;
 }
 
+export interface AIProviderOption {
+  value: string;
+  label: string;
+  baseUrlPlaceholder: string;
+}
+
+export const AI_PROVIDER_OPTIONS: AIProviderOption[] = [
+  {
+    value: "openai",
+    label: "OpenAI / OpenAI-Compatible (LiteLLM, vLLM)",
+    baseUrlPlaceholder: "https://api.openai.com/v1 or https://your-proxy (/v1 auto-added)",
+  },
+  {
+    value: "anthropic",
+    label: "Anthropic (Claude)",
+    baseUrlPlaceholder: "Optional (uses Anthropic default)",
+  },
+  {
+    value: "gemini",
+    label: "Google Gemini",
+    baseUrlPlaceholder: "Optional (uses Gemini default)",
+  },
+  {
+    value: "ollama",
+    label: "Ollama (Local)",
+    baseUrlPlaceholder: "http://ollama:11434",
+  },
+  {
+    value: "openrouter",
+    label: "OpenRouter",
+    baseUrlPlaceholder: "https://openrouter.ai/api/v1",
+  },
+  {
+    value: "groq",
+    label: "Groq",
+    baseUrlPlaceholder: "https://api.groq.com/openai/v1",
+  },
+  {
+    value: "mistral",
+    label: "Mistral AI",
+    baseUrlPlaceholder: "Optional (uses Mistral default)",
+  },
+  {
+    value: "deepseek",
+    label: "DeepSeek",
+    baseUrlPlaceholder: "https://api.deepseek.com/v1",
+  },
+  {
+    value: "xai",
+    label: "xAI (Grok)",
+    baseUrlPlaceholder: "https://api.x.ai/v1",
+  },
+  {
+    value: "azure",
+    label: "Azure OpenAI",
+    baseUrlPlaceholder: "https://<resource>.openai.azure.com",
+  },
+  {
+    value: "bedrock",
+    label: "AWS Bedrock",
+    baseUrlPlaceholder: "Optional (uses AWS region endpoint)",
+  },
+  {
+    value: "openai_compatible",
+    label: "Custom OpenAI-Compatible",
+    baseUrlPlaceholder: "https://your-endpoint.example.com (/v1 auto-added)",
+  },
+];
+
 export interface AIConfigTestResult {
   ok: boolean;
   model: string;

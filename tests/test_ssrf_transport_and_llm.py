@@ -494,3 +494,59 @@ async def test_litellm_guarded_httpx_transport_blocks_redirect_to_metadata() -> 
             await client.post("http://ollama.internal:11434/v1/chat/completions", json={})
 
     assert backend.tcp_calls == [("10.20.0.5", 11434)]
+
+
+def test_normalize_llm_base_url_appends_v1_when_missing() -> None:
+    from ulakrss.services.ai.llm import normalize_llm_base_url
+
+    assert normalize_llm_base_url("openai", "https://lllm.example.com") == "https://lllm.example.com/v1"
+    assert (
+        normalize_llm_base_url("openai", "https://lllm.example.com/")
+        == "https://lllm.example.com/v1"
+    )
+    assert (
+        normalize_llm_base_url("openai_compatible", "https://proxy.example.com")
+        == "https://proxy.example.com/v1"
+    )
+    assert (
+        normalize_llm_base_url("openai", "https://lllm.example.com/v1")
+        == "https://lllm.example.com/v1"
+    )
+    assert (
+        normalize_llm_base_url("openai", "https://openrouter.ai/api/v1")
+        == "https://openrouter.ai/api/v1"
+    )
+    assert normalize_llm_base_url("ollama", "http://ollama:11434") == "http://ollama:11434"
+    assert normalize_llm_base_url("openai", None) is None
+
+
+@pytest.mark.asyncio
+async def test_create_ai_config_auto_appends_v1_for_openai(
+    client: httpx.AsyncClient,
+    test_settings: Settings,
+    alice: Any,
+) -> None:
+    from tests.conftest import make_session_headers
+    from ulakrss.api.v1.ai_configs import get_llm_url_validator
+
+    async def _allow_public(_url: str, _settings: Settings) -> list[str]:
+        return ["93.184.216.34"]
+
+    app_ref = client._transport.app  # type: ignore[attr-defined]
+    app_ref.dependency_overrides[get_llm_url_validator] = lambda: _allow_public
+    try:
+        headers = make_session_headers(test_settings, alice)
+        resp = await client.post(
+            "/api/v1/ai-configs",
+            json={
+                "provider": "openai",
+                "model_name": "gpt-4.1-mini",
+                "base_url": "https://lllm.example.com",
+                "api_key": "sk-test",
+            },
+            headers=headers,
+        )
+        assert resp.status_code == 201
+        assert resp.json()["base_url"] == "https://lllm.example.com/v1"
+    finally:
+        app_ref.dependency_overrides.pop(get_llm_url_validator, None)
