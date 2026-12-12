@@ -11,7 +11,13 @@ import {
 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import { apiClient, type Dashboard, type DashboardSnapshot, type Subscription } from "@/api";
+import {
+  apiClient,
+  type Dashboard,
+  type DashboardSnapshot,
+  type Subscription,
+  type TagCount,
+} from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,6 +78,10 @@ export function DashboardsView({
   const [prompt, setPrompt] = useState("");
   const [timeframeDays, setTimeframeDays] = useState("7");
   const [selectedFeedIds, setSelectedFeedIds] = useState<string[]>([]);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [customTagInput, setCustomTagInput] = useState("");
+  const [availableTags, setAvailableTags] = useState<TagCount[]>([]);
   const [autoSchedule, setAutoSchedule] = useState(false);
   const [scheduleCron, setScheduleCron] = useState("0 8 * * 0");
   const [maxSnapshots, setMaxSnapshots] = useState("12");
@@ -103,6 +113,29 @@ export function DashboardsView({
     };
   }, [activeId]);
 
+  useEffect(() => {
+    let active = true;
+    void apiClient
+      .listEntryTags(40)
+      .then((tags) => {
+        if (active) setAvailableTags(tags);
+      })
+      .catch(() => {
+        // tags remain optional
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const availableCategories = Array.from(
+    new Set(
+      subscriptions
+        .map((s) => (s.category ?? "").trim())
+        .filter((c) => c.length > 0),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+
   const activeDashboard = dashboards.find((d) => d.id === activeId) ?? null;
   const activeSnapshot = snapshots.find((s) => s.id === activeSnapId) ?? null;
   const digest = activeSnapshot?.content_json ?? null;
@@ -113,6 +146,9 @@ export function DashboardsView({
     setPrompt("");
     setTimeframeDays("7");
     setSelectedFeedIds([]);
+    setSelectedCategories([]);
+    setSelectedTags([]);
+    setCustomTagInput("");
     setAutoSchedule(false);
     setScheduleCron("0 8 * * 0");
     setMaxSnapshots("12");
@@ -125,6 +161,9 @@ export function DashboardsView({
     setPrompt(dashboard.prompt);
     setTimeframeDays(String(dashboard.timeframe_days));
     setSelectedFeedIds(dashboard.feed_ids ?? []);
+    setSelectedCategories(dashboard.categories ?? []);
+    setSelectedTags(dashboard.tags ?? []);
+    setCustomTagInput("");
     setAutoSchedule(dashboard.auto_schedule_enabled);
     setScheduleCron(dashboard.schedule_cron ?? "0 8 * * 0");
     setMaxSnapshots(
@@ -139,12 +178,37 @@ export function DashboardsView({
     );
   }
 
+  function toggleCategorySelection(category: string) {
+    setSelectedCategories((prev) =>
+      prev.includes(category) ? prev.filter((c) => c !== category) : [...prev, category],
+    );
+  }
+
+  function toggleTagSelection(tag: string) {
+    const normalized = tag.trim().replace(/^#+/, "").toLowerCase();
+    if (!normalized) return;
+    setSelectedTags((prev) =>
+      prev.includes(normalized) ? prev.filter((t) => t !== normalized) : [...prev, normalized],
+    );
+  }
+
+  function handleAddCustomTag() {
+    const normalized = customTagInput.trim().replace(/^#+/, "").toLowerCase();
+    if (!normalized) return;
+    if (!selectedTags.includes(normalized)) {
+      setSelectedTags((prev) => [...prev, normalized]);
+    }
+    setCustomTagInput("");
+  }
+
   async function handleSaveDashboard(e: FormEvent) {
     e.preventDefault();
     const payload = {
       title: title.trim(),
       prompt: prompt.trim(),
       feed_ids: selectedFeedIds.length > 0 ? selectedFeedIds : null,
+      categories: selectedCategories.length > 0 ? selectedCategories : null,
+      tags: selectedTags.length > 0 ? selectedTags : null,
       timeframe_days: Number(timeframeDays) || 7,
       auto_schedule_enabled: autoSchedule,
       schedule_cron: autoSchedule ? scheduleCron.trim() : null,
@@ -339,6 +403,90 @@ export function DashboardsView({
                 onCheckedChange={setAutoSchedule}
               />
             </div>
+            {availableCategories.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>
+                  Scope to Categories{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    (
+                    {selectedCategories.length === 0
+                      ? "All categories"
+                      : `${selectedCategories.length} selected`}
+                    )
+                  </span>
+                </Label>
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-lg border p-2">
+                  {availableCategories.map((cat) => {
+                    const selected = selectedCategories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => toggleCategorySelection(cat)}
+                        className={cn(
+                          "rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-muted/40 text-foreground hover:bg-accent",
+                        )}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label>
+                Scope to Tags{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  ({selectedTags.length === 0 ? "All tags" : `${selectedTags.length} selected`})
+                </span>
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  value={customTagInput}
+                  onChange={(e) => setCustomTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomTag();
+                    }
+                  }}
+                  placeholder="Add tag filter (e.g. security)"
+                />
+                <Button type="button" variant="outline" size="sm" onClick={handleAddCustomTag}>
+                  Add
+                </Button>
+              </div>
+              {(availableTags.length > 0 || selectedTags.length > 0) && (
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-lg border p-2">
+                  {Array.from(
+                    new Set([...selectedTags, ...availableTags.map((t) => t.tag)]),
+                  ).map((tag) => {
+                    const selected = selectedTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => toggleTagSelection(tag)}
+                        className={cn(
+                          "rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-muted/40 text-foreground hover:bg-accent",
+                        )}
+                      >
+                        #{tag}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {autoSchedule && (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
@@ -466,6 +614,16 @@ export function DashboardsView({
                   <Badge variant="secondary">Last {activeDashboard.timeframe_days}d</Badge>
                   {activeDashboard.feed_ids && activeDashboard.feed_ids.length > 0 && (
                     <Badge variant="outline">{activeDashboard.feed_ids.length} scoped feed(s)</Badge>
+                  )}
+                  {activeDashboard.categories && activeDashboard.categories.length > 0 && (
+                    <Badge variant="outline">
+                      Categories: {activeDashboard.categories.join(", ")}
+                    </Badge>
+                  )}
+                  {activeDashboard.tags && activeDashboard.tags.length > 0 && (
+                    <Badge variant="outline">
+                      Tags: {activeDashboard.tags.map((t) => `#${t}`).join(", ")}
+                    </Badge>
                   )}
                 </div>
                 <CardDescription>{activeDashboard.prompt}</CardDescription>

@@ -1,18 +1,24 @@
 import {
+  Archive,
+  ArrowLeft,
   Bot,
   ExternalLink,
   Filter,
+  Loader2,
+  Lock,
   Send,
   Sparkles,
   Square,
   Trash2,
   User as UserIcon,
 } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type AIConfig,
   apiClient,
+  type ArchivedChat,
+  type ArchivedChatSummary,
   type Subscription,
   type TagCount,
   type User,
@@ -76,7 +82,28 @@ export function ChatView({
   const [showFilters, setShowFilters] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>(initialSubs ?? []);
   const [aiConfigs, setAiConfigs] = useState<AIConfig[]>(initialConfigs ?? []);
+  const [showArchives, setShowArchives] = useState(false);
+  const [archives, setArchives] = useState<ArchivedChatSummary[]>([]);
+  const [selectedArchive, setSelectedArchive] = useState<ArchivedChat | null>(null);
+  const [loadingArchives, setLoadingArchives] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+
+  const loadArchives = useCallback(async () => {
+    setLoadingArchives(true);
+    try {
+      const list = await apiClient.listArchivedChats(50);
+      setArchives(list);
+    } catch {
+      // keep optional
+    } finally {
+      setLoadingArchives(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadArchives();
+  }, [loadArchives]);
 
   useEffect(() => {
     if (initialSubs) setSubscriptions(initialSubs);
@@ -130,6 +157,55 @@ export function ChatView({
   function handleClear() {
     if (streaming) return;
     setMessages([]);
+  }
+
+  async function handleArchiveCurrentChat() {
+    if (messages.length === 0 || streaming || archiving) return;
+    const nonEmpty = messages.filter((m) => m.content.trim().length > 0);
+    if (nonEmpty.length === 0) return;
+
+    setArchiving(true);
+    try {
+      const created = await apiClient.archiveChat({
+        messages: nonEmpty.map((m) => ({
+          role: m.role,
+          content: m.content,
+          sources: m.sources ?? [],
+          model_used: m.modelUsed ?? null,
+        })),
+        timeframe_days: timeframeDays,
+        scoped_feed_ids: selectedFeedIds.length > 0 ? selectedFeedIds : null,
+        scoped_tags: selectedTags.length > 0 ? selectedTags : null,
+      });
+      onNotice(`Archived read-only chat "${created.title}".`);
+      await loadArchives();
+    } catch (err) {
+      onNotice((err as Error).message);
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  async function handleOpenArchive(archiveId: string) {
+    try {
+      const full = await apiClient.getArchivedChat(archiveId);
+      setSelectedArchive(full);
+    } catch (err) {
+      onNotice((err as Error).message);
+    }
+  }
+
+  async function handleDeleteArchive(archiveId: string) {
+    try {
+      await apiClient.deleteArchivedChat(archiveId);
+      if (selectedArchive?.id === archiveId) {
+        setSelectedArchive(null);
+      }
+      await loadArchives();
+      onNotice("Deleted archived chat.");
+    } catch (err) {
+      onNotice((err as Error).message);
+    }
   }
 
   async function submitPrompt(rawPrompt: string) {
@@ -234,40 +310,224 @@ export function ChatView({
             Retrieves relevant subscribed RSS entries via full-text search and streams cited answers.
           </CardDescription>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant={
-              showFilters || selectedFeedIds.length > 0 || selectedTags.length > 0
-                ? "secondary"
-                : "outline"
-            }
+            variant={showArchives ? "secondary" : "outline"}
             size="sm"
-            onClick={() => setShowFilters((v) => !v)}
+            onClick={() => {
+              const next = !showArchives;
+              setShowArchives(next);
+              if (next) void loadArchives();
+            }}
           >
-            <Filter className="size-3.5" />
-            Scope
-            {selectedFeedIds.length + selectedTags.length > 0 && (
-              <Badge variant="default" className="ml-1 px-1.5 text-[10px]">
-                {selectedFeedIds.length + selectedTags.length}
+            <Archive className="size-3.5" />
+            Archives
+            {archives.length > 0 && (
+              <Badge variant="secondary" className="ml-1 px-1.5 text-[10px]">
+                {archives.length}
               </Badge>
             )}
           </Button>
-          {messages.length > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleClear}
-              disabled={streaming}
-              aria-label="Clear conversation"
-            >
-              <Trash2 className="size-3.5" />
-              Clear
-            </Button>
+          {!showArchives && (
+            <>
+              <Button
+                type="button"
+                variant={
+                  showFilters || selectedFeedIds.length > 0 || selectedTags.length > 0
+                    ? "secondary"
+                    : "outline"
+                }
+                size="sm"
+                onClick={() => setShowFilters((v) => !v)}
+              >
+                <Filter className="size-3.5" />
+                Scope
+                {selectedFeedIds.length + selectedTags.length > 0 && (
+                  <Badge variant="default" className="ml-1 px-1.5 text-[10px]">
+                    {selectedFeedIds.length + selectedTags.length}
+                  </Badge>
+                )}
+              </Button>
+              {messages.length > 0 && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleArchiveCurrentChat()}
+                    disabled={streaming || archiving}
+                  >
+                    {archiving ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Archive className="size-3.5" />
+                    )}
+                    Archive Chat
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleClear}
+                    disabled={streaming}
+                    aria-label="Clear conversation"
+                  >
+                    <Trash2 className="size-3.5" />
+                    Clear
+                  </Button>
+                </>
+              )}
+            </>
           )}
         </div>
       </CardHeader>
+
+      {showArchives ? (
+        <>
+          <Separator />
+          <CardContent className="min-h-[420px] space-y-4 pt-6">
+            {selectedArchive ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedArchive(null)}
+                  >
+                    <ArrowLeft className="size-3.5" />
+                    Back to Archives
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                    onClick={() => void handleDeleteArchive(selectedArchive.id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                    Delete Archive
+                  </Button>
+                </div>
+
+                <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                  <Lock className="size-3.5 shrink-0" />
+                  <span>
+                    Read-only archive from{" "}
+                    {new Date(selectedArchive.created_at).toLocaleString()} — archived chats
+                    cannot be resumed as a new conversation.
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {selectedArchive.messages.map((msg, idx) => (
+                    <div
+                      key={idx}
+                      className={cn(
+                        "rounded-lg border p-3.5 text-sm",
+                        msg.role === "user"
+                          ? "ml-auto max-w-[85%] bg-primary/10"
+                          : "mr-auto max-w-[92%] bg-muted/40",
+                      )}
+                    >
+                      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                        {msg.role === "user" ? (
+                          <UserIcon className="size-3.5" />
+                        ) : (
+                          <Bot className="size-3.5" />
+                        )}
+                        <span>{msg.role === "user" ? "You" : "UlakRSS Agent"}</span>
+                        {msg.model_used && (
+                          <Badge variant="outline" className="ml-1 text-[10px]">
+                            {msg.model_used}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      {msg.sources && msg.sources.length > 0 && (
+                        <div className="mt-3 space-y-1.5 border-t pt-2.5">
+                          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                            Cited Articles ({msg.sources.length})
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.sources.map((s) =>
+                              s.url ? (
+                                <Button
+                                  key={s.entry_id}
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 text-xs"
+                                  asChild
+                                >
+                                  <a href={s.url} target="_blank" rel="noopener noreferrer">
+                                    {s.title}
+                                    <ExternalLink className="size-3" />
+                                  </a>
+                                </Button>
+                              ) : (
+                                <Badge key={s.entry_id} variant="secondary">
+                                  {s.title}
+                                </Badge>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : loadingArchives ? (
+              <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+                <Loader2 className="mr-2 size-4 animate-spin" />
+                Loading archived chats...
+              </div>
+            ) : archives.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+                <Archive className="mb-3 size-8" />
+                <p className="text-sm font-medium text-foreground">No archived chats yet</p>
+                <p className="mt-1 max-w-md text-xs">
+                  Chats are ephemeral by default and disappear when cleared or refreshed. Click{" "}
+                  <strong>Archive Chat</strong> during a session to save a read-only copy here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {archives.map((arch) => (
+                  <div
+                    key={arch.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border p-3 hover:bg-muted/30"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenArchive(arch.id)}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <p className="truncate text-sm font-medium">{arch.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {arch.message_count} message(s) ·{" "}
+                        {new Date(arch.created_at).toLocaleString()}
+                      </p>
+                    </button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 shrink-0"
+                      onClick={() => void handleDeleteArchive(arch.id)}
+                      aria-label={`Delete ${arch.title}`}
+                    >
+                      <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </>
+      ) : (
+        <>
 
       {showFilters && (
         <>
@@ -527,6 +787,8 @@ export function ChatView({
           )}
         </form>
       </CardFooter>
+        </>
+      )}
     </Card>
   );
 }

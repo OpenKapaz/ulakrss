@@ -160,6 +160,8 @@ export interface Dashboard {
   title: string;
   prompt: string;
   feed_ids: string[] | null;
+  categories: string[] | null;
+  tags: string[] | null;
   timeframe_days: number;
   auto_schedule_enabled: boolean;
   schedule_cron: string | null;
@@ -335,6 +337,33 @@ export interface QueueItem {
 export interface QueueListResponse {
   active_count: number;
   items: QueueItem[];
+}
+
+export interface ArchivedChatSource {
+  entry_id: string;
+  title: string;
+  url: string | null;
+}
+
+export interface ArchivedChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  sources?: ArchivedChatSource[];
+  model_used?: string | null;
+}
+
+export interface ArchivedChatSummary {
+  id: string;
+  title: string;
+  message_count: number;
+  timeframe_days: number | null;
+  scoped_feed_ids: string[] | null;
+  scoped_tags: string[] | null;
+  created_at: string;
+}
+
+export interface ArchivedChat extends ArchivedChatSummary {
+  messages: ArchivedChatMessage[];
 }
 
 declare global {
@@ -703,6 +732,8 @@ export class UlakClient {
     title: string;
     prompt: string;
     feed_ids?: string[] | null;
+    categories?: string[] | null;
+    tags?: string[] | null;
     timeframe_days: number;
     auto_schedule_enabled?: boolean;
     schedule_cron?: string | null;
@@ -720,6 +751,8 @@ export class UlakClient {
       title?: string;
       prompt?: string;
       feed_ids?: string[] | null;
+      categories?: string[] | null;
+      tags?: string[] | null;
       timeframe_days?: number;
       auto_schedule_enabled?: boolean;
       schedule_cron?: string | null;
@@ -762,6 +795,33 @@ export class UlakClient {
   cancelQueueItem(kind: QueueItemKind, itemId: string): Promise<QueueItem> {
     return this.request<QueueItem>(`/api/v1/queue/${kind}/${itemId}/cancel`, {
       method: "POST",
+    });
+  }
+
+  listArchivedChats(limit = 50): Promise<ArchivedChatSummary[]> {
+    return this.request<ArchivedChatSummary[]>(`/api/v1/chat/archives?limit=${limit}`);
+  }
+
+  getArchivedChat(archiveId: string): Promise<ArchivedChat> {
+    return this.request<ArchivedChat>(`/api/v1/chat/archives/${archiveId}`);
+  }
+
+  archiveChat(payload: {
+    title?: string | null;
+    messages: ArchivedChatMessage[];
+    timeframe_days?: number | null;
+    scoped_feed_ids?: string[] | null;
+    scoped_tags?: string[] | null;
+  }): Promise<ArchivedChat> {
+    return this.request<ArchivedChat>("/api/v1/chat/archives", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteArchivedChat(archiveId: string): Promise<void> {
+    return this.request<void>(`/api/v1/chat/archives/${archiveId}`, {
+      method: "DELETE",
     });
   }
 

@@ -4,6 +4,12 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0-alpha] - 2026-12-12
+
+### Added
+- **Opt-In Read-Only Chat Archiving:** Agent chats remain ephemeral by default; clicking **Archive Chat** (`POST /api/v1/chat/archives`) saves a read-only transcript accessible from **Archives** in `ChatView` (viewable and deletable, never resumable as another chat).
+- **Smart Dashboard Category & Tag Scoping:** Added `categories` and `tags` scoping to Smart Dashboards (`DashboardCreate` / `DashboardUpdate` / `fetch_dashboard_entries` + `DashboardsView` modal chips and custom tag input) alongside individual feed selection.
+
 ## [0.5.0-alpha] - 2026-12-12
 
 ### Added

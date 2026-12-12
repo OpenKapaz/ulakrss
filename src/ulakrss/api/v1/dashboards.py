@@ -58,6 +58,32 @@ def get_adhoc_llm_client(settings: Settings = Depends(get_settings)) -> LLMClien
     return LiteLLMClient(settings=settings)
 
 
+def _normalize_categories(raw: list[str] | None) -> list[str] | None:
+    if raw is None:
+        return None
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for item in raw:
+        val = item.strip()
+        if val and val not in seen:
+            seen.add(val)
+            cleaned.append(val)
+    return cleaned or None
+
+
+def _normalize_tags(raw: list[str] | None) -> list[str] | None:
+    if raw is None:
+        return None
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for item in raw:
+        val = item.strip().lstrip("#").lower()
+        if val and val not in seen:
+            seen.add(val)
+            cleaned.append(val)
+    return cleaned or None
+
+
 @router.get("/dashboards", response_model=list[DashboardRead])
 async def list_dashboards(
     auth: AuthContext = Depends(require_any_scope("ai:read", "mcp")),
@@ -85,7 +111,9 @@ async def create_dashboard(
         user_id=auth.user.id,
         title=body.title.strip(),
         prompt=body.prompt.strip(),
-        feed_ids=[str(fid) for fid in body.feed_ids] if body.feed_ids is not None else None,
+        feed_ids=[str(fid) for fid in body.feed_ids] if body.feed_ids else None,
+        categories=_normalize_categories(body.categories),
+        tags=_normalize_tags(body.tags),
         timeframe_days=body.timeframe_days,
         auto_schedule_enabled=body.auto_schedule_enabled,
         schedule_cron=body.schedule_cron,
@@ -211,8 +239,12 @@ async def update_dashboard(
         dashboard.prompt = str(updates["prompt"]).strip()
     if "feed_ids" in updates:
         dashboard.feed_ids = (
-            [str(fid) for fid in body.feed_ids] if body.feed_ids is not None else None
+            [str(fid) for fid in body.feed_ids] if body.feed_ids else None
         )
+    if "categories" in updates:
+        dashboard.categories = _normalize_categories(body.categories)
+    if "tags" in updates:
+        dashboard.tags = _normalize_tags(body.tags)
     if "timeframe_days" in updates and updates["timeframe_days"] is not None:
         dashboard.timeframe_days = int(updates["timeframe_days"])
     if "auto_schedule_enabled" in updates and updates["auto_schedule_enabled"] is not None:

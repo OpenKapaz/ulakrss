@@ -22,6 +22,7 @@ from ulakrss.db.models import (
     Subscription,
     User,
     UserAIConfig,
+    UserEntryState,
     utcnow,
 )
 from ulakrss.schemas.ai import DashboardDigest, DigestCitation
@@ -110,12 +111,19 @@ async def fetch_dashboard_entries(
 ) -> list[Entry]:
     """Fetch subscribed entries for a dashboard timeframe, strictly scoped to dashboard.user_id."""
     stmt = (
-        select(Entry)
+        select(Entry, UserEntryState)
         .join(
             Subscription,
             and_(
                 Subscription.feed_id == Entry.feed_id,
                 Subscription.user_id == dashboard.user_id,
+            ),
+        )
+        .outerjoin(
+            UserEntryState,
+            and_(
+                UserEntryState.entry_id == Entry.id,
+                UserEntryState.user_id == dashboard.user_id,
             ),
         )
         .where(
@@ -124,12 +132,36 @@ async def fetch_dashboard_entries(
         )
     )
 
-    if dashboard.feed_ids:
-        feed_uuids = [UUID(str(fid)) for fid in dashboard.feed_ids]
+    feed_uuids = [UUID(str(fid)) for fid in dashboard.feed_ids] if dashboard.feed_ids else []
+    categories = [c.strip() for c in (dashboard.categories or []) if c.strip()]
+    if feed_uuids and categories:
+        stmt = stmt.where(or_(Entry.feed_id.in_(feed_uuids), Subscription.category.in_(categories)))
+    elif feed_uuids:
         stmt = stmt.where(Entry.feed_id.in_(feed_uuids))
+    elif categories:
+        stmt = stmt.where(Subscription.category.in_(categories))
 
-    stmt = stmt.order_by(Entry.published_at.desc()).limit(limit)
-    return list((await session.execute(stmt)).scalars().all())
+    wanted_tags = {t.strip().lstrip("#").lower() for t in (dashboard.tags or []) if t.strip()}
+    fetch_limit = max(limit * 8, 250) if wanted_tags else limit
+    stmt = stmt.order_by(Entry.published_at.desc()).limit(fetch_limit)
+    rows = (await session.execute(stmt)).all()
+
+    if not wanted_tags:
+        return [entry for entry, _state in rows]
+
+    matched: list[Entry] = []
+    for entry, state in rows:
+        raw_tags = (
+            state.ai_tags
+            if (state is not None and state.ai_tags is not None)
+            else entry.tags
+        )
+        effective = {str(t).strip().lower() for t in (raw_tags or []) if str(t).strip()}
+        if effective & wanted_tags:
+            matched.append(entry)
+            if len(matched) >= limit:
+                break
+    return matched
 
 
 def _sanitize_digest_citations(digest: DashboardDigest, entries: list[Entry]) -> DashboardDigest:

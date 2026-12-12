@@ -271,6 +271,8 @@ def upgrade() -> None:
         sa.Column("title", sa.String(length=255), nullable=False),
         sa.Column("prompt", sa.Text(), nullable=False),
         sa.Column("feed_ids", JSONBVariant, nullable=True),
+        sa.Column("categories", JSONBVariant, nullable=True),
+        sa.Column("tags", JSONBVariant, nullable=True),
         sa.Column("timeframe_days", sa.Integer(), nullable=False, server_default="7"),
         sa.Column(
             "auto_schedule_enabled", sa.Boolean(), nullable=False, server_default=sa.text("false")
@@ -332,6 +334,29 @@ def upgrade() -> None:
         "ix_dashboard_snapshots_status_lease",
         "dashboard_snapshots",
         ["status", "lease_expires_at"],
+        unique=False,
+    )
+
+    op.create_table(
+        "archived_chats",
+        sa.Column("id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("user_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("title", sa.String(length=255), nullable=False),
+        sa.Column("messages_json", JSONBVariant, nullable=False),
+        sa.Column("timeframe_days", sa.Integer(), nullable=True),
+        sa.Column("scoped_feed_ids", JSONBVariant, nullable=True),
+        sa.Column("scoped_tags", JSONBVariant, nullable=True),
+        sa.Column("created_at", UTCDateTime(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["user_id"], ["users.id"], name="fk_archived_chats_user_id_users", ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id", name="pk_archived_chats"),
+    )
+    op.create_index("ix_archived_chats_user_id", "archived_chats", ["user_id"], unique=False)
+    op.create_index(
+        "ix_archived_chats_user_created",
+        "archived_chats",
+        ["user_id", "created_at"],
         unique=False,
     )
 
@@ -443,6 +468,7 @@ def downgrade() -> None:
         op.execute(sa.text("DROP INDEX IF EXISTS ix_entries_fts_gin"))
 
     op.drop_table("entry_archives")
+    op.drop_table("archived_chats")
     op.drop_table("dashboard_snapshots")
     op.drop_table("dashboards")
     op.drop_table("user_entry_states")

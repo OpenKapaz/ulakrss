@@ -220,6 +220,8 @@ class DashboardCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     prompt: str = Field(min_length=1, max_length=8000)
     feed_ids: list[UUID] | None = None
+    categories: list[str] | None = Field(default=None, max_length=50)
+    tags: list[str] | None = Field(default=None, max_length=50)
     timeframe_days: int = Field(default=7, ge=1, le=90)
     auto_schedule_enabled: bool = False
     schedule_cron: str | None = Field(default=None, max_length=128)
@@ -250,6 +252,8 @@ class DashboardUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     prompt: str | None = Field(default=None, min_length=1, max_length=8000)
     feed_ids: list[UUID] | None = None
+    categories: list[str] | None = Field(default=None, max_length=50)
+    tags: list[str] | None = Field(default=None, max_length=50)
     timeframe_days: int | None = Field(default=None, ge=1, le=90)
     auto_schedule_enabled: bool | None = None
     schedule_cron: str | None = Field(default=None, max_length=128)
@@ -275,6 +279,8 @@ class DashboardRead(BaseModel):
     title: str
     prompt: str
     feed_ids: list[str] | None = None
+    categories: list[str] | None = None
+    tags: list[str] | None = None
     timeframe_days: int
     auto_schedule_enabled: bool
     schedule_cron: str | None = None
@@ -343,3 +349,49 @@ class ChatStreamRequest(BaseModel):
     tags: list[str] | None = Field(default=None, max_length=10)
     timeframe_days: int = Field(default=14, ge=1, le=90)
     ai_config_id: UUID | None = None
+
+
+# ---------------------------------------------------------------------------
+# Opt-in Read-Only Archived Chats (Never Resumable)
+# ---------------------------------------------------------------------------
+
+
+class ArchivedChatSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    entry_id: str
+    title: str = Field(min_length=1, max_length=1024)
+    url: str | None = None
+
+
+class ArchivedChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=32000)
+    sources: list[ArchivedChatSource] = Field(default_factory=list, max_length=50)
+    model_used: str | None = Field(default=None, max_length=128)
+
+
+class ArchivedChatCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, max_length=255)
+    messages: list[ArchivedChatMessage] = Field(min_length=1, max_length=200)
+    timeframe_days: int | None = Field(default=None, ge=1, le=90)
+    scoped_feed_ids: list[UUID] | None = None
+    scoped_tags: list[str] | None = Field(default=None, max_length=20)
+
+
+class ArchivedChatSummary(BaseModel):
+    id: UUID
+    title: str
+    message_count: int
+    timeframe_days: int | None = None
+    scoped_feed_ids: list[str] | None = None
+    scoped_tags: list[str] | None = None
+    created_at: datetime
+
+
+class ArchivedChatRead(ArchivedChatSummary):
+    messages: list[ArchivedChatMessage]
