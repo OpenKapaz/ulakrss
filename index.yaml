@@ -5,6 +5,56 @@ entries:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
         - kind: added
+          description: Opt-in per-component ingress NetworkPolicies (-web-ingress, -api-ingress, -mcp-ingress) targeting container ports
+        - kind: added
+          description: Explicit MCP-to-API internal NetworkPolicy rule, k3s/Traefik peer example, and proxy trust boundary docs
+      artifacthub.io/containsSecurityUpdates: "false"
+      artifacthub.io/images: |
+        - name: ulakrss
+          image: ghcr.io/mmtechslv/ulakrss:0.7.0-alpha
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Source
+          url: https://github.com/mmtechslv/ulakrss
+        - name: Documentation
+          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+        - name: Issues
+          url: https://github.com/mmtechslv/ulakrss/issues
+      artifacthub.io/prerelease: "true"
+    apiVersion: v2
+    appVersion: 0.7.0-alpha
+    created: "2026-12-12T20:16:37.887976468Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
+      hub
+    digest: 0937ff5d3d073e2f30a8e4358276d93fd4940bcbdaccbd51ae97458a0a88f754
+    home: https://github.com/mmtechslv/ulakrss
+    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    keywords:
+    - rss
+    - ai
+    - mcp
+    - fastapi
+    - weasyprint
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: mmtechslv
+      url: https://github.com/mmtechslv
+    name: ulakrss
+    sources:
+    - https://github.com/mmtechslv/ulakrss
+    type: application
+    urls:
+    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.7.0-alpha/ulakrss-0.7.0-alpha.tgz
+    version: 0.7.0-alpha
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
           description: Opt-in read-only Chat Archiving (ephemeral by default; non-resumable archive viewer)
         - kind: added
           description: Smart Dashboard scoping by feed category and article tags alongside individual feeds
@@ -207,4 +257,4 @@ entries:
     urls:
     - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.3.0-alpha/ulakrss-0.3.0-alpha.tgz
     version: 0.3.0-alpha
-generated: "2026-12-12T20:03:15.67251645Z"
+generated: "2026-12-12T20:16:37.888005623Z"
