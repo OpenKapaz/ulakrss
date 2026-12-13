@@ -589,11 +589,11 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
                         {entry.tags.slice(0, 3).map((tag) => (
                           <Badge
                             key={tag}
-                            variant={selectedTag === tag ? "default" : "secondary"}
+                            variant={selectedTags.includes(tag) ? "default" : "secondary"}
                             className="px-1.5 py-0 text-[10px] font-normal cursor-pointer"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedTag((prev) => (prev === tag ? "" : tag));
+                              toggleTagFilter(tag);
                             }}
                           >
                             #{tag}
@@ -644,9 +644,9 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
                     {selectedEntry.tags.map((tag) => (
                       <Badge
                         key={tag}
-                        variant={selectedTag === tag ? "default" : "outline"}
+                        variant={selectedTags.includes(tag) ? "default" : "outline"}
                         className="cursor-pointer text-xs font-normal"
-                        onClick={() => setSelectedTag((prev) => (prev === tag ? "" : tag))}
+                        onClick={() => toggleTagFilter(tag)}
                       >
                         #{tag}
                       </Badge>
