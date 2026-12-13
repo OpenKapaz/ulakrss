@@ -11,7 +11,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   type AIConfig,
@@ -65,6 +65,7 @@ export function App() {
   });
   const [notice, setNotice] = useState<string | null>(null);
   const [activeQueueCount, setActiveQueueCount] = useState(0);
+  const appliedDefaultLandingRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -97,6 +98,12 @@ export function App() {
     setTokens(pats);
     setStats(entryStats);
     setActiveQueueCount(queuePage.active_count);
+    if (!appliedDefaultLandingRef.current) {
+      appliedDefaultLandingRef.current = true;
+      if (dashes.some((d) => d.is_default_landing)) {
+        setActiveTab("dashboards");
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -204,7 +211,7 @@ export function App() {
                 Ulak<span className="text-[#FA5A05]">RSS</span>
               </span>
               <Badge variant="outline" className="ml-2 text-[10px]">
-                0.7.0-alpha
+                0.8.0-alpha
               </Badge>
             </div>
           </div>

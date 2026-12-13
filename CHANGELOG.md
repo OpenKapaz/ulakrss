@@ -4,6 +4,17 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0-alpha] - 2026-12-14
+
+### Added
+- **Smart Dashboard Reordering & Default Landing Meta-Digest:** Added drag-and-drop dashboard reordering (`PUT /api/v1/dashboards/reorder`), a configurable **Default Landing Dashboard** (`is_default_landing`) that opens automatically on launch, and **Meta-Digest** roll-up (`source_dashboard_ids`) that synthesizes selected dashboards' latest completed digests.
+- **Reader Category Filter & Multi-Select Tag Cloud Modal:** Added category dropdown filtering in `ReaderView`, replaced the single-tag dropdown with a searchable multi-tag **Tag Cloud** pop-up modal, and added multi-tag `tags` query support on `GET /api/v1/entries`.
+- **Persistent Chat Archives Sidebar:** Added a persistent split-view sidebar in `ChatView` listing read-only archived chats alongside the live ephemeral chat for instant viewing.
+- **OPML File Upload:** Added an `.opml` / `.xml` file picker upload button alongside the raw OPML paste box in `FeedsView`.
+
+### Fixed
+- **Per-Dashboard Queued Refresh Digest:** Replaced the global refresh busy lock in `DashboardsView` with per-dashboard queue tracking and `"In Queue"` / `"Generating"` badges so multiple dashboards can be refreshed independently.
+
 ## [0.7.0-alpha] - 2026-12-13
 
 ### Added

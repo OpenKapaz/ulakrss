@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.auth.dependencies import AuthContext, require_any_scope, require_scope
@@ -23,6 +23,7 @@ from ulakrss.schemas.ai import (
     DashboardDigest,
     DashboardRead,
     DashboardRefreshResponse,
+    DashboardReorderRequest,
     DashboardSnapshotRead,
     DashboardUpdate,
 )
@@ -93,7 +94,7 @@ async def list_dashboards(
     stmt = (
         select(Dashboard)
         .where(Dashboard.user_id == auth.user.id)
-        .order_by(Dashboard.created_at.desc())
+        .order_by(Dashboard.position.asc(), Dashboard.created_at.desc())
     )
     dashboards = (await session.execute(stmt)).scalars().all()
     return [DashboardRead.model_validate(d) for d in dashboards]
@@ -107,6 +108,17 @@ async def create_dashboard(
 ) -> DashboardRead:
     """Create a new AI Smart Dashboard (on-demand by default, opt-in cron schedule)."""
     now = utcnow()
+    max_pos_stmt = select(func.max(Dashboard.position)).where(Dashboard.user_id == auth.user.id)
+    max_pos = (await session.execute(max_pos_stmt)).scalar_one_or_none()
+    next_pos = 0 if max_pos is None else int(max_pos) + 1
+
+    if body.is_default_landing:
+        await session.execute(
+            update(Dashboard)
+            .where(Dashboard.user_id == auth.user.id)
+            .values(is_default_landing=False)
+        )
+
     dashboard = Dashboard(
         user_id=auth.user.id,
         title=body.title.strip(),
@@ -114,6 +126,13 @@ async def create_dashboard(
         feed_ids=[str(fid) for fid in body.feed_ids] if body.feed_ids else None,
         categories=_normalize_categories(body.categories),
         tags=_normalize_tags(body.tags),
+        source_dashboard_ids=(
+            [str(did) for did in body.source_dashboard_ids]
+            if body.source_dashboard_ids
+            else None
+        ),
+        position=next_pos,
+        is_default_landing=body.is_default_landing,
         timeframe_days=body.timeframe_days,
         auto_schedule_enabled=body.auto_schedule_enabled,
         schedule_cron=body.schedule_cron,
@@ -245,6 +264,19 @@ async def update_dashboard(
         dashboard.categories = _normalize_categories(body.categories)
     if "tags" in updates:
         dashboard.tags = _normalize_tags(body.tags)
+    if "source_dashboard_ids" in updates:
+        raw_sources = body.source_dashboard_ids or []
+        filtered_sources = [str(did) for did in raw_sources if did != dashboard.id]
+        dashboard.source_dashboard_ids = filtered_sources or None
+    if "is_default_landing" in updates and updates["is_default_landing"] is not None:
+        make_default = bool(updates["is_default_landing"])
+        if make_default:
+            await session.execute(
+                update(Dashboard)
+                .where(Dashboard.user_id == auth.user.id, Dashboard.id != dashboard.id)
+                .values(is_default_landing=False)
+            )
+        dashboard.is_default_landing = make_default
     if "timeframe_days" in updates and updates["timeframe_days"] is not None:
         dashboard.timeframe_days = int(updates["timeframe_days"])
     if "auto_schedule_enabled" in updates and updates["auto_schedule_enabled"] is not None:
@@ -264,6 +296,40 @@ async def update_dashboard(
     await session.commit()
     await session.refresh(dashboard)
     return DashboardRead.model_validate(dashboard)
+
+
+@router.put("/dashboards/reorder", response_model=list[DashboardRead])
+async def reorder_dashboards(
+    body: DashboardReorderRequest,
+    auth: AuthContext = Depends(require_scope("ai:write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[DashboardRead]:
+    """Persist drag-and-drop ordering for the authenticated user's dashboards."""
+    stmt = (
+        select(Dashboard)
+        .where(Dashboard.user_id == auth.user.id)
+        .order_by(Dashboard.position.asc(), Dashboard.created_at.desc())
+    )
+    existing = list((await session.execute(stmt)).scalars().all())
+    by_id = {d.id: d for d in existing}
+
+    ordered: list[Dashboard] = []
+    seen: set[UUID] = set()
+    for did in body.dashboard_ids:
+        if did in by_id and did not in seen:
+            ordered.append(by_id[did])
+            seen.add(did)
+    for d in existing:
+        if d.id not in seen:
+            ordered.append(d)
+
+    for idx, dash in enumerate(ordered):
+        dash.position = idx
+
+    await session.commit()
+    for dash in ordered:
+        await session.refresh(dash)
+    return [DashboardRead.model_validate(d) for d in ordered]
 
 
 @router.delete("/dashboards/{dashboard_id}", status_code=status.HTTP_204_NO_CONTENT)

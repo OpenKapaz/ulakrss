@@ -33,7 +33,11 @@ from ulakrss.services.ai.llm import (
     ResolvedLLMConfig,
     build_litellm_model,
 )
-from ulakrss.services.ai.prompts import DASHBOARD_SYSTEM_PROMPT, build_dashboard_user_prompt
+from ulakrss.services.ai.prompts import (
+    DASHBOARD_SYSTEM_PROMPT,
+    _neutralize_delimiters,
+    build_dashboard_user_prompt,
+)
 from ulakrss.services.tagging import is_user_ai_managed, resolve_global_ai_config
 
 logger = logging.getLogger(__name__)
@@ -312,6 +316,171 @@ async def generate_snapshot(
 
     source_entry_ids: list[str] | None = None
     try:
+        if dashboard.source_dashboard_ids:
+            source_uuids = [
+                UUID(str(did))
+                for did in dashboard.source_dashboard_ids
+                if str(did) != str(dashboard.id)
+            ]
+            src_dashes_stmt = select(Dashboard).where(
+                Dashboard.user_id == dashboard.user_id,
+                Dashboard.id.in_(source_uuids),
+            )
+            src_dashes = {
+                d.id: d for d in (await session.execute(src_dashes_stmt)).scalars().all()
+            }
+            source_blocks: list[str] = []
+            citation_pool: dict[UUID, DigestCitation] = {}
+            merged_entry_ids: list[str] = []
+            seen_entry_ids: set[str] = set()
+
+            for src_id in source_uuids:
+                src_dash = src_dashes.get(src_id)
+                if src_dash is None:
+                    continue
+                snap_stmt = (
+                    select(DashboardSnapshot)
+                    .where(
+                        DashboardSnapshot.dashboard_id == src_id,
+                        DashboardSnapshot.status == "completed",
+                    )
+                    .order_by(DashboardSnapshot.created_at.desc())
+                    .limit(1)
+                )
+                latest = (await session.execute(snap_stmt)).scalar_one_or_none()
+                if latest is None or not isinstance(latest.content_json, dict):
+                    continue
+
+                cj = latest.content_json
+                safe_title = _neutralize_delimiters(src_dash.title)
+                safe_headline = _neutralize_delimiters(str(cj.get("headline", "")))
+                sec_lines = []
+                for sec in cj.get("sections") or []:
+                    if isinstance(sec, dict):
+                        h = _neutralize_delimiters(str(sec.get("heading", "")))
+                        s = _neutralize_delimiters(str(sec.get("summary", "")))
+                        cids = ", ".join(str(x) for x in (sec.get("citation_entry_ids") or []))
+                        sec_lines.append(f"- {h}: {s} [citations: {cids}]")
+                takeaways = "\n".join(
+                    f"  * {_neutralize_delimiters(str(t))}"
+                    for t in (cj.get("key_takeaways") or [])
+                )
+                source_blocks.append(
+                    f"<untrusted_source_digest dashboard={safe_title!r}>\n"
+                    f"Headline: {safe_headline}\n"
+                    + ("\n".join(sec_lines) + "\n" if sec_lines else "")
+                    + (f"Key Takeaways:\n{takeaways}\n" if takeaways else "")
+                    + "</untrusted_source_digest>"
+                )
+                for cit in cj.get("citations") or []:
+                    if isinstance(cit, dict) and cit.get("entry_id"):
+                        try:
+                            cid = UUID(str(cit["entry_id"]))
+                        except ValueError:
+                            continue
+                        citation_pool[cid] = DigestCitation(
+                            entry_id=cid,
+                            title=str(cit.get("title", "")),
+                            url=cit.get("url"),
+                        )
+                for eid in latest.source_entry_ids or []:
+                    if eid not in seen_entry_ids:
+                        seen_entry_ids.add(eid)
+                        merged_entry_ids.append(eid)
+
+            source_entry_ids = merged_entry_ids
+            if not source_blocks:
+                empty_meta = DashboardDigest(
+                    headline=f"No completed digests yet for '{dashboard.title}'",
+                    sections=[],
+                    key_takeaways=[
+                        "Refresh the selected source Smart Dashboards first, then refresh this "
+                        "meta-digest."
+                    ],
+                    citations=[],
+                )
+                owned = await _finalize_snapshot(
+                    session,
+                    snapshot_id=snapshot.id,
+                    expected_token=expected_token,
+                    status="completed",
+                    content_json=empty_meta.model_dump(mode="json"),
+                    source_entry_ids=[],
+                    model_used="none",
+                    token_usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                )
+                await session.refresh(snapshot)
+                if owned:
+                    await prune_archived_snapshots(session, dashboard)
+                return snapshot
+
+            current_status = (
+                await session.execute(
+                    select(DashboardSnapshot.status).where(DashboardSnapshot.id == snapshot_id)
+                )
+            ).scalar_one_or_none()
+            if current_status == "cancelled":
+                await session.refresh(snapshot)
+                return snapshot
+
+            resolved_ai = await resolve_user_ai_config(
+                session,
+                user_id=dashboard.user_id,
+                settings=cfg,
+            )
+            meta_prompt = (
+                f"Dashboard Title: {_neutralize_delimiters(dashboard.title)}\n"
+                f"Instructions: {_neutralize_delimiters(dashboard.prompt)}\n\n"
+                f"Synthesize a unified executive meta-digest across these completed dashboard "
+                f"summaries (preserve valid citation entry_ids):\n\n"
+                + "\n\n".join(source_blocks)
+            )
+            digest, token_usage = await client.generate_digest(
+                resolved_ai,
+                system_prompt=DASHBOARD_SYSTEM_PROMPT,
+                user_prompt=meta_prompt,
+            )
+            valid_cids = set(citation_pool.keys())
+            cleaned_secs = [
+                sec.model_copy(
+                    update={
+                        "citation_entry_ids": [
+                            eid for eid in sec.citation_entry_ids if eid in valid_cids
+                        ]
+                    }
+                )
+                for sec in digest.sections
+            ]
+            seen_cits: set[UUID] = set()
+            cleaned_cits: list[DigestCitation] = []
+            for sec in cleaned_secs:
+                for eid in sec.citation_entry_ids:
+                    if eid not in seen_cits and eid in citation_pool:
+                        seen_cits.add(eid)
+                        cleaned_cits.append(citation_pool[eid])
+            for cit in digest.citations:
+                if cit.entry_id in citation_pool and cit.entry_id not in seen_cits:
+                    seen_cits.add(cit.entry_id)
+                    cleaned_cits.append(citation_pool[cit.entry_id])
+            sanitized_digest = digest.model_copy(
+                update={"sections": cleaned_secs, "citations": cleaned_cits}
+            )
+
+            owned = await _finalize_snapshot(
+                session,
+                snapshot_id=snapshot_id,
+                expected_token=expected_token,
+                status="completed",
+                content_json=sanitized_digest.model_dump(mode="json"),
+                source_entry_ids=source_entry_ids,
+                model_used=resolved_ai.litellm_model,
+                token_usage=token_usage,
+            )
+            await session.refresh(snapshot)
+            if owned:
+                await prune_archived_snapshots(session, dashboard)
+            return snapshot
+
         entries = await fetch_dashboard_entries(
             session,
             dashboard,

@@ -63,6 +63,7 @@ async def list_entries(
     feed_id: UUID | None = Query(default=None),
     category: str | None = Query(default=None, max_length=128),
     tag: str | None = Query(default=None, max_length=64),
+    tags: list[str] | None = Query(default=None),
     unread_only: bool = Query(default=False),
     starred_only: bool = Query(default=False),
     q: str | None = Query(default=None, min_length=1, max_length=256),
@@ -70,9 +71,16 @@ async def list_entries(
     session: AsyncSession = Depends(get_db_session),
 ) -> CursorPage[EntryRead]:
     """List or full-text search entries across the current user's subscriptions."""
-    normalized_tag = tag.strip().lower() if tag else None
-    if normalized_tag == "":
-        normalized_tag = None
+    normalized_tags: set[str] = set()
+    if tag:
+        cleaned = tag.strip().lstrip("#").lower()
+        if cleaned:
+            normalized_tags.add(cleaned)
+    if tags:
+        for raw_t in tags:
+            cleaned = raw_t.strip().lstrip("#").lower()
+            if cleaned:
+                normalized_tags.add(cleaned)
 
     if q:
         search_repo = get_search_repository(session)
@@ -81,7 +89,7 @@ async def list_entries(
             user_id=auth.user.id,
             query=q,
             feed_id=feed_id,
-            limit=limit * 3 if normalized_tag else limit,
+            limit=limit * 3 if normalized_tags else limit,
         )
         if not matched_ids:
             return CursorPage(items=[], next_cursor=None, has_more=False)
@@ -121,7 +129,9 @@ async def list_entries(
             if eid not in by_id:
                 continue
             row = by_id[eid]
-            if normalized_tag and normalized_tag not in _effective_entry_tags(row[0], row[3]):
+            if normalized_tags and not (
+                set(_effective_entry_tags(row[0], row[3])) & normalized_tags
+            ):
                 continue
             ordered_items.append(_row_to_entry_read(*row))
             if len(ordered_items) >= limit:
@@ -174,13 +184,13 @@ async def list_entries(
         )
 
     stmt = stmt.order_by(Entry.published_at.desc(), Entry.id.desc())
-    if normalized_tag is not None:
+    if normalized_tags:
         # Dialect-safe filtering preserving cursor pagination across SQLite and PostgreSQL.
         all_rows = (await session.execute(stmt)).all()
         matched_rows = [
             row
             for row in all_rows
-            if normalized_tag in _effective_entry_tags(row[0], row[3])
+            if set(_effective_entry_tags(row[0], row[3])) & normalized_tags
         ]
         has_more = len(matched_rows) > limit
         page_rows = matched_rows[:limit]

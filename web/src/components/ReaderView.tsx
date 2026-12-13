@@ -10,6 +10,7 @@ import {
   Search,
   Star,
   Tag,
+  X,
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
@@ -23,6 +24,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,14 +57,25 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [selectedFeedId, setSelectedFeedId] = useState<string>("");
-  const [selectedTag, setSelectedTag] = useState<string>("");
+  const [selectedCategory, setSelectedCategory] = useState<string>("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [tagModalOpen, setTagModalOpen] = useState(false);
+  const [tagSearch, setTagSearch] = useState("");
   const [topTags, setTopTags] = useState<TagCount[]>([]);
   const [selectedEntry, setSelectedEntry] = useState<Entry | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const availableCategories = Array.from(
+    new Set(
+      subscriptions
+        .map((s) => (s.category ?? "").trim())
+        .filter((c) => c.length > 0),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+
   const loadTags = useCallback(async () => {
     try {
-      const tags = await apiClient.listEntryTags(40);
+      const tags = await apiClient.listEntryTags(150);
       setTopTags(tags);
     } catch {
       // ignore non-critical tag facet error
@@ -70,7 +90,8 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
           limit: 25,
           cursor: opts.cursor,
           feed_id: selectedFeedId || undefined,
-          tag: selectedTag || undefined,
+          category: selectedCategory || undefined,
+          tags: selectedTags.length > 0 ? selectedTags : undefined,
           q: activeQuery || undefined,
           unread_only: unreadOnly,
           starred_only: starredOnly,
@@ -87,8 +108,23 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
         setLoading(false);
       }
     },
-    [selectedFeedId, selectedTag, activeQuery, unreadOnly, starredOnly, loadTags, onNotice],
+    [
+      selectedFeedId,
+      selectedCategory,
+      selectedTags,
+      activeQuery,
+      unreadOnly,
+      starredOnly,
+      loadTags,
+      onNotice,
+    ],
   );
+
+  function toggleTagFilter(tag: string) {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  }
 
   useEffect(() => {
     void loadEntries();
@@ -312,12 +348,12 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
             </form>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <select
                   aria-label="Filter by feed"
                   value={selectedFeedId}
                   onChange={(e) => setSelectedFeedId(e.target.value)}
-                  className="h-8 max-w-[175px] rounded-md border border-input bg-background px-2 text-xs outline-none"
+                  className="h-8 max-w-[165px] rounded-md border border-input bg-background px-2 text-xs outline-none"
                 >
                   <option value="">All feeds ({stats.total_unread} unread)</option>
                   {subscriptions.map((s) => {
@@ -330,6 +366,21 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
                     );
                   })}
                 </select>
+                {availableCategories.length > 0 && (
+                  <select
+                    aria-label="Filter by category"
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
+                    className="h-8 max-w-[130px] rounded-md border border-input bg-background px-2 text-xs outline-none"
+                  >
+                    <option value="">All categories</option>
+                    {availableCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {selectedFeedId && (
                   <Button
                     variant="outline"
@@ -371,37 +422,126 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
               </label>
             </div>
 
-            {(topTags.length > 0 || selectedTag) && (
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <Tag className="size-3.5 shrink-0 text-muted-foreground" />
-                <select
-                  aria-label="Filter by tag"
-                  value={selectedTag}
-                  onChange={(e) => setSelectedTag(e.target.value)}
-                  className="h-7 flex-1 min-w-0 rounded-md border border-input bg-background px-2 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            {(topTags.length > 0 || selectedTags.length > 0) && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <Button
+                  type="button"
+                  variant={selectedTags.length > 0 ? "secondary" : "outline"}
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setTagModalOpen(true)}
                 >
-                  <option value="">All tags</option>
-                  {topTags.map((item) => (
-                    <option key={item.tag} value={item.tag}>
-                      #{item.tag} ({item.count})
-                    </option>
-                  ))}
-                  {selectedTag && !topTags.some((t) => t.tag === selectedTag) && (
-                    <option value={selectedTag}>#{selectedTag}</option>
+                  <Tag className="size-3.5" />
+                  Tag Cloud
+                  {selectedTags.length > 0 && (
+                    <Badge variant="default" className="ml-1 px-1.5 text-[10px]">
+                      {selectedTags.length}
+                    </Badge>
                   )}
-                </select>
-                {selectedTag && (
+                </Button>
+                {selectedTags.map((tag) => (
                   <Badge
+                    key={tag}
                     variant="secondary"
                     className="cursor-pointer gap-1 text-[11px]"
-                    onClick={() => setSelectedTag("")}
-                    title="Clear tag filter"
+                    onClick={() => toggleTagFilter(tag)}
+                    title="Click to remove tag filter"
                   >
-                    #{selectedTag} ×
+                    #{tag}
+                    <X className="size-3" />
                   </Badge>
+                ))}
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTags([])}
+                    className="text-[11px] text-primary hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
                 )}
               </div>
             )}
+
+            <Dialog open={tagModalOpen} onOpenChange={setTagModalOpen}>
+              <DialogContent className="flex max-h-[85vh] max-w-lg flex-col overflow-hidden">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <Tag className="size-4" />
+                    Tag Cloud Selector
+                  </DialogTitle>
+                  <DialogDescription>
+                    Search and select multiple tags to filter articles.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+                  <Input
+                    value={tagSearch}
+                    onChange={(e) => setTagSearch(e.target.value)}
+                    placeholder="Filter tags..."
+                    className="pl-8"
+                  />
+                </div>
+                <div className="flex max-h-64 flex-wrap items-center gap-1.5 overflow-y-auto rounded-lg border p-3">
+                  {(() => {
+                    const q = tagSearch.trim().toLowerCase();
+                    const filtered = topTags.filter((t) =>
+                      q ? t.tag.toLowerCase().includes(q) : true,
+                    );
+                    const maxCount = Math.max(1, ...topTags.map((t) => t.count));
+                    if (filtered.length === 0) {
+                      return (
+                        <p className="w-full py-6 text-center text-xs text-muted-foreground">
+                          No matching tags found.
+                        </p>
+                      );
+                    }
+                    return filtered.map((item) => {
+                      const active = selectedTags.includes(item.tag);
+                      const weight = item.count / maxCount;
+                      const sizeClass =
+                        weight > 0.66
+                          ? "px-2.5 py-1 text-sm font-semibold"
+                          : weight > 0.33
+                            ? "px-2 py-1 text-xs font-medium"
+                            : "px-2 py-0.5 text-[11px]";
+                      return (
+                        <button
+                          key={item.tag}
+                          type="button"
+                          onClick={() => toggleTagFilter(item.tag)}
+                          className={cn(
+                            "rounded-md border transition-colors cursor-pointer",
+                            sizeClass,
+                            active
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-muted/40 text-foreground hover:bg-accent",
+                          )}
+                        >
+                          #{item.tag}{" "}
+                          <span className="opacity-70">({item.count})</span>
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+                <DialogFooter className="flex-row justify-between sm:justify-between">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelectedTags([])}
+                    disabled={selectedTags.length === 0}
+                  >
+                    Clear All
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => setTagModalOpen(false)}>
+                    Done ({selectedTags.length} selected)
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </CardHeader>
           <Separator />
           <CardContent className="flex-1 space-y-1.5 overflow-y-auto px-3">
@@ -449,11 +589,11 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
                         {entry.tags.slice(0, 3).map((tag) => (
                           <Badge
                             key={tag}
-                            variant={selectedTag === tag ? "default" : "secondary"}
+                            variant={selectedTags.includes(tag) ? "default" : "secondary"}
                             className="px-1.5 py-0 text-[10px] font-normal cursor-pointer"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedTag((prev) => (prev === tag ? "" : tag));
+                              toggleTagFilter(tag);
                             }}
                           >
                             #{tag}
@@ -504,9 +644,9 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
                     {selectedEntry.tags.map((tag) => (
                       <Badge
                         key={tag}
-                        variant={selectedTag === tag ? "default" : "outline"}
+                        variant={selectedTags.includes(tag) ? "default" : "outline"}
                         className="cursor-pointer text-xs font-normal"
-                        onClick={() => setSelectedTag((prev) => (prev === tag ? "" : tag))}
+                        onClick={() => toggleTagFilter(tag)}
                       >
                         #{tag}
                       </Badge>

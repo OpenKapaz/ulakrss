@@ -302,8 +302,89 @@ export function ChatView({
   }
 
   return (
-    <Card className="mx-auto flex max-w-4xl flex-col">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between space-y-0">
+    <div className="grid gap-4 lg:grid-cols-[270px_1fr]">
+      <Card className="h-fit">
+        <CardHeader className="space-y-2 pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
+              <Archive className="size-4" />
+              Archived Chats
+            </CardTitle>
+            <Badge variant="secondary" className="text-[10px]">
+              {archives.length}
+            </Badge>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={!showArchives ? "default" : "outline"}
+            className="w-full justify-start"
+            onClick={() => {
+              setShowArchives(false);
+              setSelectedArchive(null);
+            }}
+          >
+            <Bot className="size-3.5" />
+            Live Ephemeral Chat
+          </Button>
+        </CardHeader>
+        <Separator />
+        <CardContent className="max-h-[460px] space-y-1.5 overflow-y-auto pt-3">
+          {loadingArchives && archives.length === 0 ? (
+            <div className="flex items-center justify-center py-6 text-xs text-muted-foreground">
+              <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+              Loading...
+            </div>
+          ) : archives.length === 0 ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              No archived chats yet. Click <strong>Archive Chat</strong> to save a read-only copy.
+            </p>
+          ) : (
+            archives.map((arch) => {
+              const isSelected = showArchives && selectedArchive?.id === arch.id;
+              return (
+                <div
+                  key={arch.id}
+                  className={cn(
+                    "group flex items-center justify-between gap-1 rounded-md border px-2.5 py-2 text-xs transition-colors",
+                    isSelected
+                      ? "border-primary/40 bg-accent text-accent-foreground"
+                      : "border-transparent hover:bg-muted/60",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowArchives(true);
+                      void handleOpenArchive(arch.id);
+                    }}
+                    className="min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <p className="truncate font-medium">{arch.title}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {arch.message_count} msg ·{" "}
+                      {new Date(arch.created_at).toLocaleDateString()}
+                    </p>
+                  </button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                    onClick={() => void handleDeleteArchive(arch.id)}
+                    aria-label={`Delete ${arch.title}`}
+                  >
+                    <Trash2 className="size-3 text-muted-foreground hover:text-destructive" />
+                  </Button>
+                </div>
+              );
+            })
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="flex flex-col">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between space-y-0">
         <div>
           <CardTitle>Interactive News Agent Chat</CardTitle>
           <CardDescription>
@@ -790,5 +871,6 @@ export function ChatView({
         </>
       )}
     </Card>
+    </div>
   );
 }

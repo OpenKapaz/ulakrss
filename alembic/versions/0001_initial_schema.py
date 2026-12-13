@@ -273,6 +273,11 @@ def upgrade() -> None:
         sa.Column("feed_ids", JSONBVariant, nullable=True),
         sa.Column("categories", JSONBVariant, nullable=True),
         sa.Column("tags", JSONBVariant, nullable=True),
+        sa.Column("source_dashboard_ids", JSONBVariant, nullable=True),
+        sa.Column("position", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column(
+            "is_default_landing", sa.Boolean(), nullable=False, server_default=sa.text("false")
+        ),
         sa.Column("timeframe_days", sa.Integer(), nullable=False, server_default="7"),
         sa.Column(
             "auto_schedule_enabled", sa.Boolean(), nullable=False, server_default=sa.text("false")

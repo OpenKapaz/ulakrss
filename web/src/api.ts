@@ -162,6 +162,9 @@ export interface Dashboard {
   feed_ids: string[] | null;
   categories: string[] | null;
   tags: string[] | null;
+  source_dashboard_ids: string[] | null;
+  position: number;
+  is_default_landing: boolean;
   timeframe_days: number;
   auto_schedule_enabled: boolean;
   schedule_cron: string | null;
@@ -681,6 +684,7 @@ export class UlakClient {
     feed_id?: string;
     category?: string;
     tag?: string;
+    tags?: string[];
     q?: string;
     unread_only?: boolean;
     starred_only?: boolean;
@@ -691,6 +695,11 @@ export class UlakClient {
     if (params.feed_id) query.set("feed_id", params.feed_id);
     if (params.category) query.set("category", params.category);
     if (params.tag) query.set("tag", params.tag);
+    if (params.tags) {
+      for (const t of params.tags) {
+        if (t.trim()) query.append("tags", t.trim());
+      }
+    }
     if (params.q) query.set("q", params.q);
     if (params.unread_only) query.set("unread_only", "true");
     if (params.starred_only) query.set("starred_only", "true");
@@ -734,6 +743,8 @@ export class UlakClient {
     feed_ids?: string[] | null;
     categories?: string[] | null;
     tags?: string[] | null;
+    source_dashboard_ids?: string[] | null;
+    is_default_landing?: boolean;
     timeframe_days: number;
     auto_schedule_enabled?: boolean;
     schedule_cron?: string | null;
@@ -753,6 +764,8 @@ export class UlakClient {
       feed_ids?: string[] | null;
       categories?: string[] | null;
       tags?: string[] | null;
+      source_dashboard_ids?: string[] | null;
+      is_default_landing?: boolean;
       timeframe_days?: number;
       auto_schedule_enabled?: boolean;
       schedule_cron?: string | null;
@@ -762,6 +775,13 @@ export class UlakClient {
     return this.request<Dashboard>(`/api/v1/dashboards/${id}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+    });
+  }
+
+  reorderDashboards(dashboardIds: string[]): Promise<Dashboard[]> {
+    return this.request<Dashboard[]>("/api/v1/dashboards/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ dashboard_ids: dashboardIds }),
     });
   }
 
