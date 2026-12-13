@@ -222,6 +222,8 @@ class DashboardCreate(BaseModel):
     feed_ids: list[UUID] | None = None
     categories: list[str] | None = Field(default=None, max_length=50)
     tags: list[str] | None = Field(default=None, max_length=50)
+    source_dashboard_ids: list[UUID] | None = Field(default=None, max_length=25)
+    is_default_landing: bool = False
     timeframe_days: int = Field(default=7, ge=1, le=90)
     auto_schedule_enabled: bool = False
     schedule_cron: str | None = Field(default=None, max_length=128)
@@ -254,6 +256,8 @@ class DashboardUpdate(BaseModel):
     feed_ids: list[UUID] | None = None
     categories: list[str] | None = Field(default=None, max_length=50)
     tags: list[str] | None = Field(default=None, max_length=50)
+    source_dashboard_ids: list[UUID] | None = Field(default=None, max_length=25)
+    is_default_landing: bool | None = None
     timeframe_days: int | None = Field(default=None, ge=1, le=90)
     auto_schedule_enabled: bool | None = None
     schedule_cron: str | None = Field(default=None, max_length=128)
@@ -281,12 +285,21 @@ class DashboardRead(BaseModel):
     feed_ids: list[str] | None = None
     categories: list[str] | None = None
     tags: list[str] | None = None
+    source_dashboard_ids: list[str] | None = None
+    position: int = 0
+    is_default_landing: bool = False
     timeframe_days: int
     auto_schedule_enabled: bool
     schedule_cron: str | None = None
     max_archived_snapshots: int | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class DashboardReorderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dashboard_ids: list[UUID] = Field(min_length=1, max_length=200)
 
 
 class DashboardSnapshotRead(BaseModel):

@@ -7,7 +7,7 @@ import {
   Rss,
   Trash2,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
 
 import { apiClient, type DiscoveredFeed, type Subscription } from "@/api";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,7 @@ export function FeedsView({ subscriptions, unreadByFeed, onReload, onNotice }: F
   const [discovered, setDiscovered] = useState<DiscoveredFeed[]>([]);
   const [opmlXml, setOpmlXml] = useState("");
   const [pollingSubId, setPollingSubId] = useState<string | null>(null);
+  const opmlFileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function handleSubscribe(e: FormEvent) {
     e.preventDefault();
@@ -120,6 +121,27 @@ export function FeedsView({ subscriptions, unreadByFeed, onReload, onNotice }: F
       await onReload();
       onNotice(
         `OPML import complete: ${res.imported} added, ${res.skipped_existing} existing, ${res.rejected_ssrf} rejected.`,
+      );
+    } catch (err) {
+      onNotice((err as Error).message);
+    }
+  }
+
+  async function handleOpmlFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (!text.trim()) {
+        onNotice("Selected OPML file is empty.");
+        return;
+      }
+      const res = await apiClient.importOpml(text);
+      setOpmlXml("");
+      await onReload();
+      onNotice(
+        `Imported "${file.name}": ${res.imported} added, ${res.skipped_existing} existing, ${res.rejected_ssrf} rejected.`,
       );
     } catch (err) {
       onNotice((err as Error).message);
@@ -233,10 +255,26 @@ export function FeedsView({ subscriptions, unreadByFeed, onReload, onNotice }: F
                 value={opmlXml}
                 onChange={(e) => setOpmlXml(e.target.value)}
               />
-              <div className="flex gap-2">
-                <Button type="submit" variant="secondary" size="sm">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={opmlFileInputRef}
+                  type="file"
+                  accept=".opml,.xml,text/xml,application/xml"
+                  className="hidden"
+                  onChange={(e) => void handleOpmlFileChange(e)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => opmlFileInputRef.current?.click()}
+                >
                   <FileUp className="size-4" />
-                  Import OPML
+                  Upload .opml / .xml
+                </Button>
+                <Button type="submit" variant="secondary" size="sm" disabled={!opmlXml.trim()}>
+                  <FileUp className="size-4" />
+                  Import Pasted XML
                 </Button>
                 <Button type="button" variant="outline" size="sm" onClick={handleOpmlExport}>
                   <Download className="size-4" />

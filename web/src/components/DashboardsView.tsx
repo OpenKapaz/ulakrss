@@ -2,6 +2,9 @@ import {
   Ban,
   CalendarClock,
   ExternalLink,
+  GripVertical,
+  Home,
+  Layers,
   Loader2,
   Pencil,
   Plus,
@@ -55,21 +58,64 @@ export function DashboardsView({
   onReload,
   onNotice,
 }: DashboardsViewProps) {
-  const [activeId, setActiveId] = useState<string | null>(dashboards[0]?.id ?? null);
+  const defaultDash =
+    dashboards.find((d) => d.is_default_landing) ?? dashboards[0] ?? null;
+  const [orderedDashboards, setOrderedDashboards] = useState<Dashboard[]>(dashboards);
+  const [activeId, setActiveId] = useState<string | null>(defaultDash?.id ?? null);
   const [snapshots, setSnapshots] = useState<DashboardSnapshot[]>([]);
   const [activeSnapId, setActiveSnapId] = useState<string | null>(null);
-  const [refreshStatus, setRefreshStatus] = useState<string | null>(null);
-  const [activeRefreshSnapId, setActiveRefreshSnapId] = useState<string | null>(null);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
-  const refreshLockRef = useRef(false);
+  const [activeJobsByDash, setActiveJobsByDash] = useState<
+    Record<string, { snapshotId: string; status: string }>
+  >({});
+  const [cooldownByDash, setCooldownByDash] = useState<Record<string, number>>({});
+  const refreshLocksRef = useRef<Set<string>>(new Set());
+  const activeIdRef = useRef<string | null>(activeId);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (cooldownSeconds <= 0) return;
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    setOrderedDashboards(dashboards);
+  }, [dashboards]);
+
+  useEffect(() => {
+    const hasCooldown = Object.values(cooldownByDash).some((v) => v > 0);
+    if (!hasCooldown) return;
     const timer = window.setTimeout(() => {
-      setCooldownSeconds((prev) => Math.max(0, prev - 1));
+      setCooldownByDash((prev) => {
+        const next: Record<string, number> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v > 1) next[k] = v - 1;
+        }
+        return next;
+      });
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [cooldownSeconds]);
+  }, [cooldownByDash]);
+
+  useEffect(() => {
+    let mounted = true;
+    void apiClient
+      .listQueue("active", 50)
+      .then((q) => {
+        if (!mounted) return;
+        const next: Record<string, { snapshotId: string; status: string }> = {};
+        for (const item of q.items) {
+          if (item.kind === "dashboard_digest" && !next[item.target_id]) {
+            next[item.target_id] = { snapshotId: item.id, status: item.status };
+          }
+        }
+        setActiveJobsByDash((prev) => ({ ...next, ...prev }));
+      })
+      .catch(() => {
+        // ignore transient queue hydration error
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Shared Create / Edit dialog state
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -80,6 +126,8 @@ export function DashboardsView({
   const [selectedFeedIds, setSelectedFeedIds] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedSourceDashIds, setSelectedSourceDashIds] = useState<string[]>([]);
+  const [isDefaultLanding, setIsDefaultLanding] = useState(false);
   const [customTagInput, setCustomTagInput] = useState("");
   const [availableTags, setAvailableTags] = useState<TagCount[]>([]);
   const [autoSchedule, setAutoSchedule] = useState(false);
@@ -87,12 +135,14 @@ export function DashboardsView({
   const [maxSnapshots, setMaxSnapshots] = useState("12");
 
   useEffect(() => {
-    if (!activeId && dashboards.length > 0) {
-      setActiveId(dashboards[0].id);
-    } else if (activeId && !dashboards.some((d) => d.id === activeId)) {
-      setActiveId(dashboards[0]?.id ?? null);
+    if (!activeId && orderedDashboards.length > 0) {
+      const def = orderedDashboards.find((d) => d.is_default_landing) ?? orderedDashboards[0];
+      setActiveId(def.id);
+    } else if (activeId && !orderedDashboards.some((d) => d.id === activeId)) {
+      const def = orderedDashboards.find((d) => d.is_default_landing) ?? orderedDashboards[0];
+      setActiveId(def?.id ?? null);
     }
-  }, [dashboards, activeId]);
+  }, [orderedDashboards, activeId]);
 
   useEffect(() => {
     if (!activeId) {
@@ -136,7 +186,7 @@ export function DashboardsView({
     ),
   ).sort((a, b) => a.localeCompare(b));
 
-  const activeDashboard = dashboards.find((d) => d.id === activeId) ?? null;
+  const activeDashboard = orderedDashboards.find((d) => d.id === activeId) ?? null;
   const activeSnapshot = snapshots.find((s) => s.id === activeSnapId) ?? null;
   const digest = activeSnapshot?.content_json ?? null;
 
@@ -148,6 +198,8 @@ export function DashboardsView({
     setSelectedFeedIds([]);
     setSelectedCategories([]);
     setSelectedTags([]);
+    setSelectedSourceDashIds([]);
+    setIsDefaultLanding(false);
     setCustomTagInput("");
     setAutoSchedule(false);
     setScheduleCron("0 8 * * 0");
@@ -163,6 +215,8 @@ export function DashboardsView({
     setSelectedFeedIds(dashboard.feed_ids ?? []);
     setSelectedCategories(dashboard.categories ?? []);
     setSelectedTags(dashboard.tags ?? []);
+    setSelectedSourceDashIds(dashboard.source_dashboard_ids ?? []);
+    setIsDefaultLanding(dashboard.is_default_landing);
     setCustomTagInput("");
     setAutoSchedule(dashboard.auto_schedule_enabled);
     setScheduleCron(dashboard.schedule_cron ?? "0 8 * * 0");
@@ -201,6 +255,12 @@ export function DashboardsView({
     setCustomTagInput("");
   }
 
+  function toggleSourceDashboard(dashId: string) {
+    setSelectedSourceDashIds((prev) =>
+      prev.includes(dashId) ? prev.filter((id) => id !== dashId) : [...prev, dashId],
+    );
+  }
+
   async function handleSaveDashboard(e: FormEvent) {
     e.preventDefault();
     const payload = {
@@ -209,6 +269,8 @@ export function DashboardsView({
       feed_ids: selectedFeedIds.length > 0 ? selectedFeedIds : null,
       categories: selectedCategories.length > 0 ? selectedCategories : null,
       tags: selectedTags.length > 0 ? selectedTags : null,
+      source_dashboard_ids: selectedSourceDashIds.length > 0 ? selectedSourceDashIds : null,
+      is_default_landing: isDefaultLanding,
       timeframe_days: Number(timeframeDays) || 7,
       auto_schedule_enabled: autoSchedule,
       schedule_cron: autoSchedule ? scheduleCron.trim() : null,
@@ -257,60 +319,116 @@ export function DashboardsView({
   }
 
   async function handleRefresh() {
-    if (!activeId || refreshLockRef.current || refreshStatus !== null || cooldownSeconds > 0) {
+    const targetDashId = activeId;
+    if (!targetDashId) return;
+    if (
+      refreshLocksRef.current.has(targetDashId) ||
+      Boolean(activeJobsByDash[targetDashId]) ||
+      (cooldownByDash[targetDashId] ?? 0) > 0
+    ) {
       return;
     }
-    refreshLockRef.current = true;
-    setCooldownSeconds(3);
-    setRefreshStatus("Queued snapshot...");
+    refreshLocksRef.current.add(targetDashId);
+    setCooldownByDash((prev) => ({ ...prev, [targetDashId]: 3 }));
+    setActiveJobsByDash((prev) => ({
+      ...prev,
+      [targetDashId]: { snapshotId: "", status: "pending" },
+    }));
     try {
-      const res = await apiClient.refreshDashboard(activeId);
-      setActiveRefreshSnapId(res.snapshot_id);
+      const res = await apiClient.refreshDashboard(targetDashId);
+      setActiveJobsByDash((prev) => ({
+        ...prev,
+        [targetDashId]: { snapshotId: res.snapshot_id, status: "pending" },
+      }));
       let wasCancelled = false;
       await apiClient.streamSSE(res.stream_url, { method: "GET" }, (event, data) => {
         if (event === "status" && typeof data === "object" && data && "status" in data) {
           const st = (data as { status: string }).status;
           if (st === "cancelled") {
             wasCancelled = true;
-            setRefreshStatus(null);
-            setActiveRefreshSnapId(null);
+            setActiveJobsByDash((prev) => {
+              const next = { ...prev };
+              delete next[targetDashId];
+              return next;
+            });
           } else {
-            setRefreshStatus(`Status: ${st}`);
+            setActiveJobsByDash((prev) => ({
+              ...prev,
+              [targetDashId]: { snapshotId: res.snapshot_id, status: st },
+            }));
           }
         } else if (event === "snapshot") {
-          setRefreshStatus(null);
-          setActiveRefreshSnapId(null);
-          setActiveSnapId(res.snapshot_id);
+          setActiveJobsByDash((prev) => {
+            const next = { ...prev };
+            delete next[targetDashId];
+            return next;
+          });
+          if (activeIdRef.current === targetDashId) {
+            setActiveSnapId(res.snapshot_id);
+          }
         }
       });
       if (wasCancelled) {
         onNotice("Digest generation cancelled.");
       }
-      const page = await apiClient.listSnapshots(activeId);
-      setSnapshots(page.items);
-      setActiveSnapId(res.snapshot_id);
+      if (activeIdRef.current === targetDashId) {
+        const page = await apiClient.listSnapshots(targetDashId);
+        setSnapshots(page.items);
+        setActiveSnapId(res.snapshot_id);
+      }
     } catch (err) {
-      setRefreshStatus(null);
-      setActiveRefreshSnapId(null);
+      setActiveJobsByDash((prev) => {
+        const next = { ...prev };
+        delete next[targetDashId];
+        return next;
+      });
       onNotice((err as Error).message);
     } finally {
-      refreshLockRef.current = false;
+      refreshLocksRef.current.delete(targetDashId);
     }
   }
 
   async function handleCancelRefresh() {
-    if (!activeRefreshSnapId) return;
+    if (!activeId) return;
+    const job = activeJobsByDash[activeId];
+    if (!job?.snapshotId) return;
     try {
-      await apiClient.cancelSnapshot(activeRefreshSnapId);
-      setRefreshStatus(null);
-      setActiveRefreshSnapId(null);
+      await apiClient.cancelSnapshot(job.snapshotId);
+      setActiveJobsByDash((prev) => {
+        const next = { ...prev };
+        delete next[activeId];
+        return next;
+      });
       onNotice("Digest generation cancelled.");
-      if (activeId) {
-        const page = await apiClient.listSnapshots(activeId);
-        setSnapshots(page.items);
-        setActiveSnapId(activeRefreshSnapId);
-      }
+      const page = await apiClient.listSnapshots(activeId);
+      setSnapshots(page.items);
+      setActiveSnapId(job.snapshotId);
     } catch (err) {
+      onNotice((err as Error).message);
+    }
+  }
+
+  async function handleDropReorder(targetId: string) {
+    if (!draggedId || draggedId === targetId) {
+      setDraggedId(null);
+      return;
+    }
+    const fromIdx = orderedDashboards.findIndex((d) => d.id === draggedId);
+    const toIdx = orderedDashboards.findIndex((d) => d.id === targetId);
+    setDraggedId(null);
+    if (fromIdx < 0 || toIdx < 0) return;
+
+    const reordered = [...orderedDashboards];
+    const [moved] = reordered.splice(fromIdx, 1);
+    reordered.splice(toIdx, 0, moved);
+    setOrderedDashboards(reordered);
+
+    try {
+      const saved = await apiClient.reorderDashboards(reordered.map((d) => d.id));
+      setOrderedDashboards(saved);
+      await onReload();
+    } catch (err) {
+      setOrderedDashboards(dashboards);
       onNotice((err as Error).message);
     }
   }
@@ -386,6 +504,57 @@ export function DashboardsView({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between rounded-lg border p-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="dash-default-landing">Default Landing Dashboard</Label>
+                <p className="text-xs text-muted-foreground">
+                  Open this Smart Dashboard automatically when launching UlakRSS
+                </p>
+              </div>
+              <Switch
+                id="dash-default-landing"
+                checked={isDefaultLanding}
+                onCheckedChange={setIsDefaultLanding}
+              />
+            </div>
+
+            {orderedDashboards.some((d) => d.id !== editingId) && (
+              <div className="space-y-1.5">
+                <Label>
+                  Meta-Digest: Roll Up Selected Dashboards{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    (
+                    {selectedSourceDashIds.length === 0
+                      ? "Disabled — uses feed/category/tag scope"
+                      : `${selectedSourceDashIds.length} selected`}
+                    )
+                  </span>
+                </Label>
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-lg border p-2">
+                  {orderedDashboards
+                    .filter((d) => d.id !== editingId)
+                    .map((d) => {
+                      const selected = selectedSourceDashIds.includes(d.id);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => toggleSourceDashboard(d.id)}
+                          className={cn(
+                            "rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
+                            selected
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-muted/40 text-foreground hover:bg-accent",
+                          )}
+                        >
+                          {d.title}
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
             )}
@@ -533,62 +702,93 @@ export function DashboardsView({
           </Button>
         </CardHeader>
         <CardContent className="space-y-1.5">
-          {dashboards.length === 0 ? (
+          {orderedDashboards.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               No dashboards yet. Click <strong>+</strong> to create one.
             </p>
           ) : (
-            dashboards.map((d) => (
-              <div
-                key={d.id}
-                className={cn(
-                  "group flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm transition-colors",
-                  d.id === activeId
-                    ? "border-primary/40 bg-accent text-accent-foreground"
-                    : "border-transparent hover:bg-muted/60",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveId(d.id)}
-                  className="flex flex-1 flex-col items-start gap-0.5 text-left cursor-pointer"
+            orderedDashboards.map((d) => {
+              const job = activeJobsByDash[d.id];
+              return (
+                <div
+                  key={d.id}
+                  draggable
+                  onDragStart={() => setDraggedId(d.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => void handleDropReorder(d.id)}
+                  onDragEnd={() => setDraggedId(null)}
+                  className={cn(
+                    "group flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2.5 text-sm transition-colors",
+                    d.id === activeId
+                      ? "border-primary/40 bg-accent text-accent-foreground"
+                      : "border-transparent hover:bg-muted/60",
+                    draggedId === d.id && "opacity-50",
+                  )}
                 >
-                  <span className="font-medium leading-snug">{d.title}</span>
-                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span>Last {d.timeframe_days}d</span>
-                    {d.feed_ids && d.feed_ids.length > 0 && (
-                      <span>· {d.feed_ids.length} feed(s)</span>
-                    )}
-                    {d.auto_schedule_enabled && (
-                      <span className="inline-flex items-center gap-1">
-                        <CalendarClock className="size-3" />
-                        {d.schedule_cron}
-                      </span>
-                    )}
-                  </span>
-                </button>
-                <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-7"
-                    onClick={() => openEditDialog(d)}
-                    aria-label={`Edit ${d.title}`}
+                  <GripVertical className="size-3.5 shrink-0 cursor-grab text-muted-foreground/60" />
+                  <button
+                    type="button"
+                    onClick={() => setActiveId(d.id)}
+                    className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left cursor-pointer"
                   >
-                    <Pencil className="size-3.5 text-muted-foreground" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-7"
-                    onClick={() => handleDelete(d.id)}
-                    aria-label={`Delete ${d.title}`}
-                  >
-                    <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
-                  </Button>
+                    <span className="flex flex-wrap items-center gap-1.5 font-medium leading-snug">
+                      <span className="truncate">{d.title}</span>
+                      {d.is_default_landing && (
+                        <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                          Default
+                        </Badge>
+                      )}
+                      {d.source_dashboard_ids && d.source_dashboard_ids.length > 0 && (
+                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                          Meta
+                        </Badge>
+                      )}
+                      {job && (
+                        <Badge
+                          variant={job.status === "generating" ? "default" : "secondary"}
+                          className="gap-1 px-1.5 py-0 text-[10px]"
+                        >
+                          <Loader2 className="size-2.5 animate-spin" />
+                          {job.status === "generating" ? "Generating" : "In Queue"}
+                        </Badge>
+                      )}
+                    </span>
+                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span>Last {d.timeframe_days}d</span>
+                      {d.feed_ids && d.feed_ids.length > 0 && (
+                        <span>· {d.feed_ids.length} feed(s)</span>
+                      )}
+                      {d.auto_schedule_enabled && (
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarClock className="size-3" />
+                          {d.schedule_cron}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      onClick={() => openEditDialog(d)}
+                      aria-label={`Edit ${d.title}`}
+                    >
+                      <Pencil className="size-3.5 text-muted-foreground" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      onClick={() => handleDelete(d.id)}
+                      aria-label={`Delete ${d.title}`}
+                    >
+                      <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </CardContent>
       </Card>
@@ -612,6 +812,19 @@ export function DashboardsView({
                 <div className="flex flex-wrap items-center gap-2">
                   <CardTitle className="text-xl">{activeDashboard.title}</CardTitle>
                   <Badge variant="secondary">Last {activeDashboard.timeframe_days}d</Badge>
+                  {activeDashboard.is_default_landing && (
+                    <Badge variant="outline" className="gap-1">
+                      <Home className="size-3" />
+                      Default Landing
+                    </Badge>
+                  )}
+                  {activeDashboard.source_dashboard_ids &&
+                    activeDashboard.source_dashboard_ids.length > 0 && (
+                      <Badge variant="secondary" className="gap-1">
+                        <Layers className="size-3" />
+                        Meta-Digest ({activeDashboard.source_dashboard_ids.length})
+                      </Badge>
+                    )}
                   {activeDashboard.feed_ids && activeDashboard.feed_ids.length > 0 && (
                     <Badge variant="outline">{activeDashboard.feed_ids.length} scoped feed(s)</Badge>
                   )}
@@ -664,36 +877,49 @@ export function DashboardsView({
                   <Pencil className="size-3.5" />
                   Edit
                 </Button>
-                <Button
-                  onClick={handleRefresh}
-                  disabled={refreshStatus !== null || cooldownSeconds > 0}
-                  size="sm"
-                  className={cn(
-                    "transition-all",
-                    cooldownSeconds > 0 && refreshStatus === null && "opacity-75",
-                  )}
-                >
-                  {refreshStatus ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <RefreshCw
-                      className={cn("size-4", cooldownSeconds > 0 && "animate-spin")}
-                    />
-                  )}
-                  {refreshStatus ??
-                    (cooldownSeconds > 0 ? `Cooldown ${cooldownSeconds}s` : "Refresh Digest")}
-                </Button>
-                {refreshStatus !== null && activeRefreshSnapId && (
-                  <Button
-                    onClick={handleCancelRefresh}
-                    size="sm"
-                    variant="outline"
-                    className="border-destructive/40 text-destructive hover:bg-destructive/10"
-                  >
-                    <Ban className="size-3.5" />
-                    Cancel
-                  </Button>
-                )}
+                {(() => {
+                  const activeJob = activeJobsByDash[activeDashboard.id];
+                  const cooldown = cooldownByDash[activeDashboard.id] ?? 0;
+                  const jobLabel = activeJob
+                    ? activeJob.status === "generating"
+                      ? "Generating..."
+                      : "In Queue"
+                    : null;
+                  return (
+                    <>
+                      <Button
+                        onClick={handleRefresh}
+                        disabled={Boolean(activeJob) || cooldown > 0}
+                        size="sm"
+                        className={cn(
+                          "transition-all",
+                          cooldown > 0 && !activeJob && "opacity-75",
+                        )}
+                      >
+                        {activeJob ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <RefreshCw
+                            className={cn("size-4", cooldown > 0 && "animate-spin")}
+                          />
+                        )}
+                        {jobLabel ??
+                          (cooldown > 0 ? `Cooldown ${cooldown}s` : "Refresh Digest")}
+                      </Button>
+                      {activeJob?.snapshotId && (
+                        <Button
+                          onClick={handleCancelRefresh}
+                          size="sm"
+                          variant="outline"
+                          className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                        >
+                          <Ban className="size-3.5" />
+                          Cancel
+                        </Button>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </CardHeader>
             <Separator />
