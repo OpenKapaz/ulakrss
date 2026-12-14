@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
 
-import { apiClient, type DiscoveredFeed, type Subscription } from "@/api";
+import { apiClient, type DiscoveredFeed, type Niche, type Subscription } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,12 +28,19 @@ import { cn } from "@/lib/utils";
 
 interface FeedsViewProps {
   subscriptions: Subscription[];
+  sharedNiches: Niche[];
   unreadByFeed: Record<string, number>;
   onReload: () => Promise<void>;
   onNotice: (msg: string) => void;
 }
 
-export function FeedsView({ subscriptions, unreadByFeed, onReload, onNotice }: FeedsViewProps) {
+export function FeedsView({
+  subscriptions,
+  sharedNiches,
+  unreadByFeed,
+  onReload,
+  onNotice,
+}: FeedsViewProps) {
   const [feedUrl, setFeedUrl] = useState("");
   const [category, setCategory] = useState("");
   const [autoArchive, setAutoArchive] = useState(false);
@@ -359,6 +366,42 @@ export function FeedsView({ subscriptions, unreadByFeed, onReload, onNotice }: F
           )}
         </CardContent>
       </Card>
+
+      {sharedNiches.length > 0 && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <div>
+              <CardTitle className="text-base">Feeds from Shared Niches</CardTitle>
+              <CardDescription className="text-xs">
+                Read-only feeds accessible through niches shared with you by other users.
+              </CardDescription>
+            </div>
+            <Badge variant="secondary">{sharedNiches.length} niches</Badge>
+          </CardHeader>
+          <Separator />
+          <CardContent className="divide-y pt-2">
+            {sharedNiches.flatMap((niche) =>
+              niche.resolved_feeds.map((feed) => (
+                <div
+                  key={`${niche.id}-${feed.id}`}
+                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-medium">{feed.title ?? feed.url}</p>
+                      <Badge variant="secondary">{niche.name}</Badge>
+                      <Badge variant="outline" className="text-[11px]">
+                        from {niche.owner_display_name ?? niche.owner_email ?? "User"}
+                      </Badge>
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground">{feed.url}</p>
+                  </div>
+                </div>
+              )),
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

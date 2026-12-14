@@ -4,6 +4,13 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0-alpha] - 2026-12-14
+
+### Added
+- **Niches & Invite-Based Multi-User Sharing:** Added **Niches** (`niches` & `niche_shares` tables, `/api/v1/niches` endpoints, and `NichesView`) allowing users to group feeds dynamically by individual feeds, categories, and/or tags—automatically including new feeds added to matching categories or tagged articles.
+- **Multi-User Invite Flow & Owner-Only Governance:** Niche owners can invite multiple users by email/ID and revoke shares at any time, while recipients receive pending invites they can accept or decline without gaining edit/delete/share permissions.
+- **Reader & Feeds Integration:** Added Niche filtering and shared-niche feed access in `ReaderView`, `GET /api/v1/entries` (`niche_id`), `SearchRepository`, and a read-only **Feeds from Shared Niches** section in `FeedsView`.
+
 ## [0.8.0-alpha] - 2026-12-14
 
 ### Added

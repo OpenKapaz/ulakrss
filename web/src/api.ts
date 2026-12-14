@@ -369,6 +369,71 @@ export interface ArchivedChat extends ArchivedChatSummary {
   messages: ArchivedChatMessage[];
 }
 
+export interface NicheShare {
+  id: string;
+  niche_id: string;
+  shared_with_user_id: string;
+  shared_with_email: string | null;
+  shared_with_display_name: string | null;
+  status: "pending" | "accepted" | "declined";
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface NicheInvite {
+  share_id: string;
+  niche_id: string;
+  niche_name: string;
+  niche_description: string | null;
+  owner_id: string;
+  owner_email: string | null;
+  owner_display_name: string | null;
+  feed_count: number;
+  status: "pending" | "accepted" | "declined";
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface Niche {
+  id: string;
+  owner_id: string;
+  owner_email: string | null;
+  owner_display_name: string | null;
+  is_owner: boolean;
+  share_id: string | null;
+  name: string;
+  description: string | null;
+  feed_ids: string[] | null;
+  categories: string[] | null;
+  tags: string[] | null;
+  resolved_feeds: Feed[];
+  shares: NicheShare[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NicheListResponse {
+  owned: Niche[];
+  shared_with_me: Niche[];
+  pending_invites: NicheInvite[];
+}
+
+export interface NicheCreatePayload {
+  name: string;
+  description?: string | null;
+  feed_ids?: string[] | null;
+  categories?: string[] | null;
+  tags?: string[] | null;
+}
+
+export interface NicheUpdatePayload {
+  name?: string;
+  description?: string | null;
+  feed_ids?: string[] | null;
+  categories?: string[] | null;
+  tags?: string[] | null;
+}
+
 declare global {
   interface Window {
     __ULAKRSS_CONFIG__?: {
@@ -682,6 +747,7 @@ export class UlakClient {
     limit?: number;
     cursor?: string;
     feed_id?: string;
+    niche_id?: string;
     category?: string;
     tag?: string;
     tags?: string[];
@@ -693,6 +759,7 @@ export class UlakClient {
     if (params.limit) query.set("limit", String(params.limit));
     if (params.cursor) query.set("cursor", params.cursor);
     if (params.feed_id) query.set("feed_id", params.feed_id);
+    if (params.niche_id) query.set("niche_id", params.niche_id);
     if (params.category) query.set("category", params.category);
     if (params.tag) query.set("tag", params.tag);
     if (params.tags) {
@@ -720,7 +787,7 @@ export class UlakClient {
     });
   }
 
-  bulkMarkRead(payload: { feed_id?: string; category?: string } = {}): Promise<{
+  bulkMarkRead(payload: { feed_id?: string; niche_id?: string; category?: string } = {}): Promise<{
     updated_count: number;
   }> {
     return this.request("/api/v1/entries/mark-read", {
@@ -906,6 +973,48 @@ export class UlakClient {
 
   deleteToken(id: string): Promise<void> {
     return this.request<void>(`/api/v1/auth/tokens/${id}`, { method: "DELETE" });
+  }
+
+  listNiches(): Promise<NicheListResponse> {
+    return this.request<NicheListResponse>("/api/v1/niches");
+  }
+
+  createNiche(payload: NicheCreatePayload): Promise<Niche> {
+    return this.request<Niche>("/api/v1/niches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateNiche(id: string, payload: NicheUpdatePayload): Promise<Niche> {
+    return this.request<Niche>(`/api/v1/niches/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteNiche(id: string): Promise<void> {
+    return this.request<void>(`/api/v1/niches/${id}`, { method: "DELETE" });
+  }
+
+  shareNiche(nicheId: string, payload: { email?: string; user_id?: string }): Promise<NicheShare> {
+    return this.request<NicheShare>(`/api/v1/niches/${nicheId}/shares`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  removeNicheShare(nicheId: string, shareId: string): Promise<void> {
+    return this.request<void>(`/api/v1/niches/${nicheId}/shares/${shareId}`, {
+      method: "DELETE",
+    });
+  }
+
+  respondNicheInvite(shareId: string, action: "accept" | "decline"): Promise<NicheInvite> {
+    return this.request<NicheInvite>(`/api/v1/niches/invites/${shareId}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    });
   }
 
   async streamSSE(

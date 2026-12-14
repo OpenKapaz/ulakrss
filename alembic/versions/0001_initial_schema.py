@@ -365,6 +365,60 @@ def upgrade() -> None:
         unique=False,
     )
 
+    op.create_table(
+        "niches",
+        sa.Column("id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("owner_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("name", sa.String(length=128), nullable=False),
+        sa.Column("description", sa.Text(), nullable=True),
+        sa.Column("feed_ids", JSONBVariant, nullable=True),
+        sa.Column("categories", JSONBVariant, nullable=True),
+        sa.Column("tags", JSONBVariant, nullable=True),
+        sa.Column("created_at", UTCDateTime(), nullable=False),
+        sa.Column("updated_at", UTCDateTime(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["owner_id"], ["users.id"], name="fk_niches_owner_id_users", ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id", name="pk_niches"),
+    )
+    op.create_index("ix_niches_owner_id", "niches", ["owner_id"], unique=False)
+
+    op.create_table(
+        "niche_shares",
+        sa.Column("id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("niche_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("shared_with_user_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("status", sa.String(length=16), nullable=False, server_default="pending"),
+        sa.Column("created_at", UTCDateTime(), nullable=False),
+        sa.Column("responded_at", UTCDateTime(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["niche_id"], ["niches.id"], name="fk_niche_shares_niche_id_niches", ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["shared_with_user_id"],
+            ["users.id"],
+            name="fk_niche_shares_shared_with_user_id_users",
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name="pk_niche_shares"),
+        sa.UniqueConstraint(
+            "niche_id", "shared_with_user_id", name="uq_niche_shares_niche_user"
+        ),
+    )
+    op.create_index("ix_niche_shares_niche_id", "niche_shares", ["niche_id"], unique=False)
+    op.create_index(
+        "ix_niche_shares_shared_with_user_id",
+        "niche_shares",
+        ["shared_with_user_id"],
+        unique=False,
+    )
+    op.create_index(
+        "ix_niche_shares_user_status",
+        "niche_shares",
+        ["shared_with_user_id", "status"],
+        unique=False,
+    )
+
     # 4. Web Page Archiving
     op.create_table(
         "entry_archives",
@@ -473,6 +527,8 @@ def downgrade() -> None:
         op.execute(sa.text("DROP INDEX IF EXISTS ix_entries_fts_gin"))
 
     op.drop_table("entry_archives")
+    op.drop_table("niche_shares")
+    op.drop_table("niches")
     op.drop_table("archived_chats")
     op.drop_table("dashboard_snapshots")
     op.drop_table("dashboards")

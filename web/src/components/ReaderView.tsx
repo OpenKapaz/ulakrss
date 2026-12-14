@@ -18,6 +18,7 @@ import {
   apiClient,
   type Entry,
   type EntryStats,
+  type Niche,
   type Subscription,
   type TagCount,
 } from "@/api";
@@ -40,12 +41,23 @@ import { cn } from "@/lib/utils";
 
 interface ReaderViewProps {
   subscriptions: Subscription[];
+  niches: Niche[];
+  initialNicheId?: string;
+  onClearInitialNiche?: () => void;
   stats: EntryStats;
   onStatsChange: () => Promise<void>;
   onNotice: (msg: string) => void;
 }
 
-export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: ReaderViewProps) {
+export function ReaderView({
+  subscriptions,
+  niches,
+  initialNicheId,
+  onClearInitialNiche,
+  stats,
+  onStatsChange,
+  onNotice,
+}: ReaderViewProps) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -57,6 +69,7 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [selectedFeedId, setSelectedFeedId] = useState<string>("");
+  const [selectedNicheId, setSelectedNicheId] = useState<string>(initialNicheId ?? "");
   const [selectedCategory, setSelectedCategory] = useState<string>("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagModalOpen, setTagModalOpen] = useState(false);
@@ -72,6 +85,23 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
         .filter((c) => c.length > 0),
     ),
   ).sort((a, b) => a.localeCompare(b));
+
+  const sharedNicheFeeds = Array.from(
+    new Map(
+      niches
+        .filter((n) => !n.is_owner)
+        .flatMap((n) => n.resolved_feeds)
+        .filter((f) => !subscriptions.some((s) => s.feed_id === f.id))
+        .map((f) => [f.id, f]),
+    ).values(),
+  ).sort((a, b) => (a.title ?? a.url).localeCompare(b.title ?? b.url));
+
+  useEffect(() => {
+    if (initialNicheId) {
+      setSelectedNicheId(initialNicheId);
+      onClearInitialNiche?.();
+    }
+  }, [initialNicheId, onClearInitialNiche]);
 
   const loadTags = useCallback(async () => {
     try {
@@ -90,6 +120,7 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
           limit: 25,
           cursor: opts.cursor,
           feed_id: selectedFeedId || undefined,
+          niche_id: selectedNicheId || undefined,
           category: selectedCategory || undefined,
           tags: selectedTags.length > 0 ? selectedTags : undefined,
           q: activeQuery || undefined,
@@ -110,6 +141,7 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
     },
     [
       selectedFeedId,
+      selectedNicheId,
       selectedCategory,
       selectedTags,
       activeQuery,
@@ -244,9 +276,11 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
 
   async function handleBulkMarkRead() {
     try {
-      const res = await apiClient.bulkMarkRead(
-        selectedFeedId ? { feed_id: selectedFeedId } : {},
-      );
+      const payload: { feed_id?: string; niche_id?: string; category?: string } = {};
+      if (selectedFeedId) payload.feed_id = selectedFeedId;
+      if (selectedNicheId) payload.niche_id = selectedNicheId;
+      if (selectedCategory) payload.category = selectedCategory;
+      const res = await apiClient.bulkMarkRead(payload);
       onNotice(`Marked ${res.updated_count} entries as read.`);
       await Promise.all([loadEntries(), onStatsChange()]);
     } catch (err) {
@@ -365,7 +399,32 @@ export function ReaderView({ subscriptions, stats, onStatsChange, onNotice }: Re
                       </option>
                     );
                   })}
+                  {sharedNicheFeeds.map((f) => {
+                    const count = stats.unread_by_feed[f.id] ?? 0;
+                    const label = f.title ?? f.url;
+                    return (
+                      <option key={`shared-${f.id}`} value={f.id}>
+                        {label} (Shared) {count > 0 ? `(${count})` : ""}
+                      </option>
+                    );
+                  })}
                 </select>
+                {niches.length > 0 && (
+                  <select
+                    aria-label="Filter by niche"
+                    value={selectedNicheId}
+                    onChange={(e) => setSelectedNicheId(e.target.value)}
+                    className="h-8 max-w-[140px] rounded-md border border-input bg-background px-2 text-xs outline-none"
+                  >
+                    <option value="">All niches</option>
+                    {niches.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name}
+                        {!n.is_owner ? " (Shared)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {availableCategories.length > 0 && (
                   <select
                     aria-label="Filter by category"
