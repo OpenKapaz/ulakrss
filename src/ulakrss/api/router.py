@@ -11,6 +11,7 @@ from ulakrss.api.v1 import (
     dashboards,
     entries,
     health,
+    niches,
     queue,
     subscriptions,
 )
@@ -20,6 +21,7 @@ api_v1_router.include_router(health.router)
 api_v1_router.include_router(auth.router)
 api_v1_router.include_router(admin.router)
 api_v1_router.include_router(subscriptions.router)
+api_v1_router.include_router(niches.router)
 api_v1_router.include_router(entries.router)
 api_v1_router.include_router(archives.router)
 api_v1_router.include_router(ai_configs.router)

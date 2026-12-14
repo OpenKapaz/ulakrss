@@ -40,6 +40,7 @@ class SearchRepository(ABC):
         user_id: UUID,
         query: str,
         feed_id: UUID | None = None,
+        feed_ids: set[UUID] | None = None,
         limit: int = 50,
         match_any: bool = False,
     ) -> list[UUID]:
@@ -56,6 +57,7 @@ class SQLiteSearch(SearchRepository):
         user_id: UUID,
         query: str,
         feed_id: UUID | None = None,
+        feed_ids: set[UUID] | None = None,
         limit: int = 50,
         match_any: bool = False,
     ) -> list[UUID]:
@@ -65,7 +67,6 @@ class SQLiteSearch(SearchRepository):
 
         params: dict[str, object] = {
             "fts_query": fts_query,
-            "user_id": user_id.hex,
             "limit": limit,
         }
         feed_clause = ""
@@ -73,14 +74,29 @@ class SQLiteSearch(SearchRepository):
             feed_clause = "AND e.feed_id = :feed_id"
             params["feed_id"] = feed_id.hex
 
+        if feed_ids is not None:
+            if not feed_ids:
+                return []
+            placeholders = []
+            for idx, fid in enumerate(sorted(feed_ids, key=lambda x: x.hex)):
+                key = f"fid_{idx}"
+                placeholders.append(f":{key}")
+                params[key] = fid.hex
+            scope_join = ""
+            scope_where = f"AND e.feed_id IN ({', '.join(placeholders)})"
+        else:
+            params["user_id"] = user_id.hex
+            scope_join = "JOIN subscriptions s ON s.feed_id = e.feed_id"
+            scope_where = "AND s.user_id = :user_id"
+
         sql = text(
             f"""
             SELECT e.id
             FROM entries_fts fts
             JOIN entries e ON e.id = fts.entry_id
-            JOIN subscriptions s ON s.feed_id = e.feed_id
+            {scope_join}
             WHERE entries_fts MATCH :fts_query
-              AND s.user_id = :user_id
+              {scope_where}
               {feed_clause}
             ORDER BY bm25(entries_fts), e.published_at DESC
             LIMIT :limit
@@ -101,6 +117,7 @@ class PostgresSearch(SearchRepository):
         user_id: UUID,
         query: str,
         feed_id: UUID | None = None,
+        feed_ids: set[UUID] | None = None,
         limit: int = 50,
         match_any: bool = False,
     ) -> list[UUID]:
@@ -120,7 +137,6 @@ class PostgresSearch(SearchRepository):
 
         params: dict[str, object] = {
             "query": query_param,
-            "user_id": user_id,
             "limit": limit,
         }
         feed_clause = ""
@@ -128,12 +144,23 @@ class PostgresSearch(SearchRepository):
             feed_clause = "AND e.feed_id = :feed_id"
             params["feed_id"] = feed_id
 
+        if feed_ids is not None:
+            if not feed_ids:
+                return []
+            params["feed_ids"] = list(feed_ids)
+            scope_join = ""
+            scope_where = "e.feed_id = ANY(:feed_ids)"
+        else:
+            params["user_id"] = user_id
+            scope_join = "JOIN subscriptions s ON s.feed_id = e.feed_id"
+            scope_where = "s.user_id = :user_id"
+
         sql = text(
             f"""
             SELECT e.id
             FROM entries e
-            JOIN subscriptions s ON s.feed_id = e.feed_id
-            WHERE s.user_id = :user_id
+            {scope_join}
+            WHERE {scope_where}
               {feed_clause}
               AND to_tsvector(
                     'simple',

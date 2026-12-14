@@ -416,3 +416,57 @@ class ArchivedChat(Base):
     scoped_feed_ids: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
     scoped_tags: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Niches & Invite-Based Multi-User Sharing
+# ---------------------------------------------------------------------------
+
+
+class Niche(Base):
+    """Dynamic feed collection scoped by individual feeds, categories, and/or tags."""
+
+    __tablename__ = "niches"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    feed_ids: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
+    categories: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
+    tags: Mapped[list[str] | None] = mapped_column(JSONBVariant, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    owner: Mapped["User"] = relationship("User", foreign_keys=[owner_id])
+    shares: Mapped[list["NicheShare"]] = relationship(
+        back_populates="niche", cascade="all, delete-orphan"
+    )
+
+
+class NicheShare(Base):
+    """Invite-based sharing record between a Niche and a target user."""
+
+    __tablename__ = "niche_shares"
+    __table_args__ = (
+        UniqueConstraint("niche_id", "shared_with_user_id", name="uq_niche_shares_niche_user"),
+        Index("ix_niche_shares_user_status", "shared_with_user_id", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    niche_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("niches.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    shared_with_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    niche: Mapped["Niche"] = relationship(back_populates="shares")
+    shared_with_user: Mapped["User"] = relationship("User", foreign_keys=[shared_with_user_id])

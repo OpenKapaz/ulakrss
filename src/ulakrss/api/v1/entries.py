@@ -22,6 +22,11 @@ from ulakrss.schemas.feeds import (
     EntryStatsRead,
     TagCountRead,
 )
+from ulakrss.services.niches import (
+    get_accessible_niche,
+    get_user_accessible_feed_ids,
+    resolve_niche_feed_ids,
+)
 
 router = APIRouter(prefix="/entries", tags=["entries"])
 
@@ -35,13 +40,13 @@ def _effective_entry_tags(entry: Entry, state: UserEntryState | None) -> list[st
 def _row_to_entry_read(
     entry: Entry,
     feed: Feed,
-    subscription: Subscription,
+    subscription: Subscription | None,
     state: UserEntryState | None,
 ) -> EntryRead:
     return EntryRead(
         id=entry.id,
         feed_id=entry.feed_id,
-        feed_title=subscription.custom_title or feed.title,
+        feed_title=(subscription.custom_title if subscription is not None else None) or feed.title,
         guid=entry.guid,
         title=entry.title,
         url=entry.url,
@@ -61,6 +66,7 @@ async def list_entries(
     limit: int = Query(default=20, ge=1, le=100),
     cursor: str | None = Query(default=None),
     feed_id: UUID | None = Query(default=None),
+    niche_id: UUID | None = Query(default=None),
     category: str | None = Query(default=None, max_length=128),
     tag: str | None = Query(default=None, max_length=64),
     tags: list[str] | None = Query(default=None),
@@ -70,7 +76,7 @@ async def list_entries(
     auth: AuthContext = Depends(require_any_scope("feeds:read", "mcp")),
     session: AsyncSession = Depends(get_db_session),
 ) -> CursorPage[EntryRead]:
-    """List or full-text search entries across the current user's subscriptions."""
+    """List or full-text search entries across the user's subscriptions and accepted niches."""
     normalized_tags: set[str] = set()
     if tag:
         cleaned = tag.strip().lstrip("#").lower()
@@ -82,6 +88,20 @@ async def list_entries(
             if cleaned:
                 normalized_tags.add(cleaned)
 
+    if niche_id is not None:
+        accessible_niche = await get_accessible_niche(session, niche_id, auth.user.id)
+        if accessible_niche is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche not found.")
+        niche, _is_owner = accessible_niche
+        scoped_feed_ids = set(await resolve_niche_feed_ids(session, niche))
+    else:
+        scoped_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+
+    if not scoped_feed_ids:
+        return CursorPage(items=[], next_cursor=None, has_more=False)
+    if feed_id is not None and feed_id not in scoped_feed_ids:
+        return CursorPage(items=[], next_cursor=None, has_more=False)
+
     if q:
         search_repo = get_search_repository(session)
         matched_ids = await search_repo.search_entry_ids(
@@ -89,6 +109,7 @@ async def list_entries(
             user_id=auth.user.id,
             query=q,
             feed_id=feed_id,
+            feed_ids=scoped_feed_ids,
             limit=limit * 3 if normalized_tags else limit,
         )
         if not matched_ids:
@@ -97,7 +118,7 @@ async def list_entries(
         stmt = (
             select(Entry, Feed, Subscription, UserEntryState)
             .join(Feed, Feed.id == Entry.feed_id)
-            .join(
+            .outerjoin(
                 Subscription,
                 and_(
                     Subscription.feed_id == Entry.feed_id,
@@ -111,7 +132,7 @@ async def list_entries(
                     UserEntryState.user_id == auth.user.id,
                 ),
             )
-            .where(Entry.id.in_(matched_ids))
+            .where(Entry.id.in_(matched_ids), Entry.feed_id.in_(scoped_feed_ids))
         )
         if category is not None:
             stmt = stmt.where(Subscription.category == category)
@@ -141,7 +162,7 @@ async def list_entries(
     stmt = (
         select(Entry, Feed, Subscription, UserEntryState)
         .join(Feed, Feed.id == Entry.feed_id)
-        .join(
+        .outerjoin(
             Subscription,
             and_(
                 Subscription.feed_id == Entry.feed_id,
@@ -155,6 +176,7 @@ async def list_entries(
                 UserEntryState.user_id == auth.user.id,
             ),
         )
+        .where(Entry.feed_id.in_(scoped_feed_ids))
     )
 
     if feed_id is not None:
@@ -215,16 +237,12 @@ async def list_entry_tags(
     auth: AuthContext = Depends(require_scope("feeds:read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> list[TagCountRead]:
-    """Return top article tags and counts across the authenticated user's subscriptions."""
+    """Return top article tags and counts across subscriptions and accepted niches."""
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+    if not accessible_feed_ids:
+        return []
     stmt = (
         select(Entry, UserEntryState)
-        .join(
-            Subscription,
-            and_(
-                Subscription.feed_id == Entry.feed_id,
-                Subscription.user_id == auth.user.id,
-            ),
-        )
         .outerjoin(
             UserEntryState,
             and_(
@@ -232,6 +250,7 @@ async def list_entry_tags(
                 UserEntryState.user_id == auth.user.id,
             ),
         )
+        .where(Entry.feed_id.in_(accessible_feed_ids))
     )
     rows = (await session.execute(stmt)).all()
     counts: dict[str, int] = {}
@@ -249,10 +268,22 @@ async def bulk_mark_entries_read(
     auth: AuthContext = Depends(require_scope("feeds:write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> BulkMarkReadResponse:
-    """Mark all matching unread entries in the current user's subscriptions as read."""
+    """Mark all matching unread entries in the user's subscriptions/niches as read."""
+    if body.niche_id is not None:
+        accessible_niche = await get_accessible_niche(session, body.niche_id, auth.user.id)
+        if accessible_niche is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Niche not found.")
+        niche, _is_owner = accessible_niche
+        scoped_feed_ids = set(await resolve_niche_feed_ids(session, niche))
+    else:
+        scoped_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+
+    if not scoped_feed_ids:
+        return BulkMarkReadResponse(updated_count=0)
+
     stmt = (
         select(Entry.id, UserEntryState)
-        .join(
+        .outerjoin(
             Subscription,
             and_(
                 Subscription.feed_id == Entry.feed_id,
@@ -266,7 +297,10 @@ async def bulk_mark_entries_read(
                 UserEntryState.user_id == auth.user.id,
             ),
         )
-        .where(or_(UserEntryState.is_read.is_(None), UserEntryState.is_read.is_(False)))
+        .where(
+            Entry.feed_id.in_(scoped_feed_ids),
+            or_(UserEntryState.is_read.is_(None), UserEntryState.is_read.is_(False)),
+        )
     )
     if body.feed_id is not None:
         stmt = stmt.where(Entry.feed_id == body.feed_id)
@@ -302,10 +336,19 @@ async def get_entry_stats(
     auth: AuthContext = Depends(require_scope("feeds:read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> EntryStatsRead:
-    """Return unread and starred entry counts scoped to the current user's subscriptions."""
+    """Return unread and starred entry counts scoped to accessible feeds."""
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+    if not accessible_feed_ids:
+        return EntryStatsRead(
+            total_unread=0,
+            total_starred=0,
+            unread_by_feed={},
+            unread_by_category={},
+        )
+
     unread_stmt = (
         select(Entry.feed_id, Subscription.category, func.count(Entry.id))
-        .join(
+        .outerjoin(
             Subscription,
             and_(
                 Subscription.feed_id == Entry.feed_id,
@@ -319,7 +362,10 @@ async def get_entry_stats(
                 UserEntryState.user_id == auth.user.id,
             ),
         )
-        .where(or_(UserEntryState.is_read.is_(None), UserEntryState.is_read.is_(False)))
+        .where(
+            Entry.feed_id.in_(accessible_feed_ids),
+            or_(UserEntryState.is_read.is_(None), UserEntryState.is_read.is_(False)),
+        )
         .group_by(Entry.feed_id, Subscription.category)
     )
     unread_rows = (await session.execute(unread_stmt)).all()
@@ -337,14 +383,8 @@ async def get_entry_stats(
     starred_stmt = (
         select(func.count(UserEntryState.entry_id))
         .join(Entry, Entry.id == UserEntryState.entry_id)
-        .join(
-            Subscription,
-            and_(
-                Subscription.feed_id == Entry.feed_id,
-                Subscription.user_id == auth.user.id,
-            ),
-        )
         .where(
+            Entry.feed_id.in_(accessible_feed_ids),
             UserEntryState.user_id == auth.user.id,
             UserEntryState.is_starred.is_(True),
         )
@@ -365,11 +405,14 @@ async def get_entry(
     auth: AuthContext = Depends(require_scope("feeds:read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> EntryRead:
-    """Fetch a single entry if the authenticated user subscribes to its feed."""
+    """Fetch a single entry if the user subscribes to its feed or has an accepted niche."""
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+    if not accessible_feed_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found.")
     stmt = (
         select(Entry, Feed, Subscription, UserEntryState)
         .join(Feed, Feed.id == Entry.feed_id)
-        .join(
+        .outerjoin(
             Subscription,
             and_(
                 Subscription.feed_id == Entry.feed_id,
@@ -383,7 +426,7 @@ async def get_entry(
                 UserEntryState.user_id == auth.user.id,
             ),
         )
-        .where(Entry.id == entry_id)
+        .where(Entry.id == entry_id, Entry.feed_id.in_(accessible_feed_ids))
     )
     row = (await session.execute(stmt)).one_or_none()
     if row is None:
@@ -398,19 +441,14 @@ async def update_entry_state(
     auth: AuthContext = Depends(require_scope("feeds:write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> EntryStateRead:
-    """Update read/starred state for an entry in the current user's subscriptions."""
-    sub_check = (
-        select(Entry.id)
-        .join(
-            Subscription,
-            and_(
-                Subscription.feed_id == Entry.feed_id,
-                Subscription.user_id == auth.user.id,
-            ),
-        )
-        .where(Entry.id == entry_id)
+    """Update read/starred state for an entry accessible via subscriptions or accepted niches."""
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+    if not accessible_feed_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found.")
+    entry_check = select(Entry.id).where(
+        Entry.id == entry_id, Entry.feed_id.in_(accessible_feed_ids)
     )
-    if (await session.execute(sub_check)).scalar_one_or_none() is None:
+    if (await session.execute(entry_check)).scalar_one_or_none() is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found.")
 
     state = await session.get(UserEntryState, (auth.user.id, entry_id))

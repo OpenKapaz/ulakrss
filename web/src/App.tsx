@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Layers,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -19,6 +20,7 @@ import {
   apiClient,
   type Dashboard,
   type EntryStats,
+  type NicheListResponse,
   type Subscription,
   type User,
 } from "@/api";
@@ -29,6 +31,7 @@ import { ChatView } from "@/components/ChatView";
 import { DashboardsView } from "@/components/DashboardsView";
 import { FeedsView } from "@/components/FeedsView";
 import { LoginView } from "@/components/LoginView";
+import { NichesView } from "@/components/NichesView";
 import { QueueView } from "@/components/QueueView";
 import { ReaderView } from "@/components/ReaderView";
 import { SettingsView } from "@/components/SettingsView";
@@ -37,7 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
-type NavTab = "dashboards" | "reader" | "chat" | "feeds" | "queue" | "settings" | "admin";
+type NavTab = "dashboards" | "reader" | "niches" | "chat" | "feeds" | "queue" | "settings" | "admin";
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -55,6 +58,12 @@ export function App() {
 
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
+  const [nichesData, setNichesData] = useState<NicheListResponse>({
+    owned: [],
+    shared_with_me: [],
+    pending_invites: [],
+  });
+  const [readerInitialNicheId, setReaderInitialNicheId] = useState<string>("");
   const [aiConfigs, setAiConfigs] = useState<AIConfig[]>([]);
   const [tokens, setTokens] = useState<APIToken[]>([]);
   const [stats, setStats] = useState<EntryStats>({
@@ -82,7 +91,7 @@ export function App() {
   }, []);
 
   const loadWorkspace = useCallback(async () => {
-    const [me, subs, dashes, configs, pats, entryStats, queuePage] = await Promise.all([
+    const [me, subs, dashes, configs, pats, entryStats, queuePage, niches] = await Promise.all([
       apiClient.getMe(),
       apiClient.listSubscriptions(),
       apiClient.listDashboards(),
@@ -90,10 +99,14 @@ export function App() {
       apiClient.listTokens(),
       apiClient.getEntryStats(),
       apiClient.listQueue("active", 50).catch(() => ({ active_count: 0, items: [] })),
+      apiClient
+        .listNiches()
+        .catch(() => ({ owned: [], shared_with_me: [], pending_invites: [] })),
     ]);
     setUser(me);
     setSubscriptions(subs);
     setDashboards(dashes);
+    setNichesData(niches);
     setAiConfigs(configs);
     setTokens(pats);
     setStats(entryStats);
@@ -189,9 +202,13 @@ export function App() {
   }
 
   const isAdmin = user.role === "main_admin" || user.role === "admin";
+  const allNiches = [...nichesData.owned, ...nichesData.shared_with_me];
+  const nichesBadgeCount =
+    nichesData.pending_invites.length > 0 ? nichesData.pending_invites.length : allNiches.length;
   const navItems: Array<{ id: NavTab; label: string; icon: typeof Rss; count?: number }> = [
     { id: "dashboards", label: "Smart Dashboards", icon: LayoutDashboard, count: dashboards.length },
     { id: "reader", label: "Reader", icon: BookOpen, count: stats.total_unread },
+    { id: "niches", label: "Niches", icon: Layers, count: nichesBadgeCount },
     { id: "chat", label: "Agent Chat", icon: MessageSquare },
     { id: "feeds", label: "Feeds & OPML", icon: Rss, count: subscriptions.length },
     { id: "queue", label: "Queue", icon: ListChecks, count: activeQueueCount },
@@ -211,7 +228,7 @@ export function App() {
                 Ulak<span className="text-[#FA5A05]">RSS</span>
               </span>
               <Badge variant="outline" className="ml-2 text-[10px]">
-                0.8.0-alpha
+                0.9.0-alpha
               </Badge>
             </div>
           </div>
@@ -299,8 +316,23 @@ export function App() {
         {activeTab === "reader" && (
           <ReaderView
             subscriptions={subscriptions}
+            niches={allNiches}
+            initialNicheId={readerInitialNicheId}
+            onClearInitialNiche={() => setReaderInitialNicheId("")}
             stats={stats}
             onStatsChange={refreshStats}
+            onNotice={setNotice}
+          />
+        )}
+        {activeTab === "niches" && (
+          <NichesView
+            nichesData={nichesData}
+            subscriptions={subscriptions}
+            onReload={loadWorkspace}
+            onOpenInReader={(nicheId) => {
+              setReaderInitialNicheId(nicheId);
+              setActiveTab("reader");
+            }}
             onNotice={setNotice}
           />
         )}
@@ -315,6 +347,7 @@ export function App() {
         {activeTab === "feeds" && (
           <FeedsView
             subscriptions={subscriptions}
+            sharedNiches={nichesData.shared_with_me}
             unreadByFeed={stats.unread_by_feed}
             onReload={loadWorkspace}
             onNotice={setNotice}

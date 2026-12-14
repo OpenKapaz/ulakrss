@@ -88,6 +88,7 @@ class BulkMarkReadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     feed_id: UUID | None = None
+    niche_id: UUID | None = None
     category: str | None = Field(default=None, max_length=128)
     before: datetime | None = None
 
