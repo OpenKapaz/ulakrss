@@ -23,6 +23,7 @@ import {
   type TagCount,
   type User,
 } from "@/api";
+import { FeedCombobox } from "@/components/FeedCombobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -137,12 +138,6 @@ export function ChatView({
       abortRef.current?.abort();
     };
   }, []);
-
-  function toggleFeed(feedId: string) {
-    setSelectedFeedIds((prev) =>
-      prev.includes(feedId) ? prev.filter((id) => id !== feedId) : [...prev, feedId],
-    );
-  }
 
   function toggleTag(tag: string) {
     setSelectedTags((prev) =>
@@ -720,27 +715,12 @@ export function ChatView({
                     </button>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {subscriptions.map((sub) => {
-                    const active = selectedFeedIds.includes(sub.feed_id);
-                    const label = sub.custom_title || sub.feed.title || sub.feed.url;
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => toggleFeed(sub.feed_id)}
-                        className={cn(
-                          "rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
-                          active
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "bg-background text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <FeedCombobox
+                  subscriptions={subscriptions}
+                  selectedFeedIds={selectedFeedIds}
+                  onChange={setSelectedFeedIds}
+                  placeholder="All subscribed feeds (or select specific feeds)..."
+                />
               </div>
             )}
           </div>

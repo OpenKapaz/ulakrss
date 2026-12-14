@@ -21,6 +21,7 @@ import {
   type Subscription,
   type TagCount,
 } from "@/api";
+import { FeedCombobox } from "@/components/FeedCombobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -224,12 +225,6 @@ export function DashboardsView({
       dashboard.max_archived_snapshots ? String(dashboard.max_archived_snapshots) : "12",
     );
     setDialogOpen(true);
-  }
-
-  function toggleFeedSelection(feedId: string) {
-    setSelectedFeedIds((prev) =>
-      prev.includes(feedId) ? prev.filter((id) => id !== feedId) : [...prev, feedId],
-    );
   }
 
   function toggleCategorySelection(category: string) {
@@ -436,14 +431,14 @@ export function DashboardsView({
   return (
     <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-h-[90vh] overflow-y-auto overflow-x-hidden sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{editingId ? "Edit Smart Dashboard" : "Create Smart Dashboard"}</DialogTitle>
             <DialogDescription>
               Define a topic prompt, optional feed subset, and timeframe to synthesize briefings.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveDashboard} className="space-y-4">
+          <form onSubmit={handleSaveDashboard} className="min-w-0 space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="dash-title">Title</Label>
               <Input
@@ -484,27 +479,12 @@ export function DashboardsView({
                     ({selectedFeedIds.length === 0 ? "All feeds" : `${selectedFeedIds.length} selected`})
                   </span>
                 </Label>
-                <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-lg border p-2">
-                  {subscriptions.map((sub) => {
-                    const selected = selectedFeedIds.includes(sub.feed_id);
-                    const label = sub.custom_title ?? sub.feed.title ?? sub.feed.url;
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => toggleFeedSelection(sub.feed_id)}
-                        className={cn(
-                          "rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
-                          selected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-muted/40 text-foreground hover:bg-accent",
-                        )}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <FeedCombobox
+                  subscriptions={subscriptions}
+                  selectedFeedIds={selectedFeedIds}
+                  onChange={setSelectedFeedIds}
+                  placeholder="All subscribed feeds (or select specific feeds)..."
+                />
               </div>
             )}
 
@@ -593,7 +573,7 @@ export function DashboardsView({
                         type="button"
                         onClick={() => toggleCategorySelection(cat)}
                         className={cn(
-                          "rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
+                          "max-w-full truncate rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
                           selected
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border bg-muted/40 text-foreground hover:bg-accent",
@@ -642,7 +622,7 @@ export function DashboardsView({
                         type="button"
                         onClick={() => toggleTagSelection(tag)}
                         className={cn(
-                          "rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
+                          "max-w-full truncate rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer",
                           selected
                             ? "border-primary bg-primary text-primary-foreground"
                             : "border-border bg-muted/40 text-foreground hover:bg-accent",

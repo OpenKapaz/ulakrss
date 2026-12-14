@@ -19,6 +19,7 @@ import {
   type Subscription,
   type TagCount,
 } from "@/api";
+import { FeedCombobox } from "@/components/FeedCombobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -358,7 +359,11 @@ export function NichesView({
                 {niche.resolved_feeds.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {niche.resolved_feeds.map((feed) => (
-                      <Badge key={feed.id} variant="secondary" className="text-[11px] font-normal">
+                      <Badge
+                        key={feed.id}
+                        variant="secondary"
+                        className="max-w-full truncate text-[11px] font-normal"
+                      >
                         {feed.title ?? feed.url}
                       </Badge>
                     ))}
@@ -482,7 +487,7 @@ export function NichesView({
                         <Badge
                           key={feed.id}
                           variant="secondary"
-                          className="text-[11px] font-normal"
+                          className="max-w-full truncate text-[11px] font-normal"
                         >
                           {feed.title ?? feed.url}
                         </Badge>
@@ -513,7 +518,7 @@ export function NichesView({
 
       {/* Create / Edit Modal */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[85vh] overflow-y-auto overflow-x-hidden sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{editingNiche ? "Edit Niche" : "Create Niche"}</DialogTitle>
             <DialogDescription>
@@ -521,7 +526,7 @@ export function NichesView({
               or tags are included automatically.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSaveNiche} className="space-y-4">
+          <form onSubmit={handleSaveNiche} className="min-w-0 space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="niche-name">Name</Label>
               <Input
@@ -612,32 +617,12 @@ export function NichesView({
             {subscriptions.length > 0 && (
               <div className="space-y-1.5">
                 <Label>Individual Feeds</Label>
-                <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
-                  {subscriptions.map((sub) => {
-                    const active = selectedFeedIds.includes(sub.feed_id);
-                    const label = sub.custom_title ?? sub.feed.title ?? sub.feed.url;
-                    return (
-                      <label
-                        key={sub.id}
-                        className="flex items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/60 cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={active}
-                          onChange={() =>
-                            toggleItem(selectedFeedIds, sub.feed_id, setSelectedFeedIds)
-                          }
-                        />
-                        <span className="truncate">{label}</span>
-                        {sub.category && (
-                          <Badge variant="outline" className="ml-auto text-[10px]">
-                            {sub.category}
-                          </Badge>
-                        )}
-                      </label>
-                    );
-                  })}
-                </div>
+                <FeedCombobox
+                  subscriptions={subscriptions}
+                  selectedFeedIds={selectedFeedIds}
+                  onChange={setSelectedFeedIds}
+                  placeholder="Select individual feeds..."
+                />
               </div>
             )}
 
