@@ -4,6 +4,15 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.1-alpha] - 2026-12-14
+
+### Changed
+- **Default Landing Tab:** Made **Smart Dashboards** the default initial page on load/refresh in `App.tsx`.
+- **Searchable Multi-Select `FeedCombobox`:** Added `FeedCombobox` (`web/src/components/FeedCombobox.tsx`) replacing regular feed checkboxes in `NichesView` and raw feed button walls in `DashboardsView` and `ChatView`.
+
+### Fixed
+- **Dialog & Page Horizontal Overflow:** Added `overflow-x-hidden` and CSS Grid `min-w-0` constraints to `DialogContent`, `NichesView`, `DashboardsView`, and `<main>` so modals and long feed titles/URLs never trigger horizontal bottom scrollbars.
+
 ## [0.9.0-alpha] - 2026-12-14
 
 ### Added

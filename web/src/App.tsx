@@ -12,7 +12,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   type AIConfig,
@@ -49,7 +49,7 @@ export function App() {
   const [isAdminLoginRoute, setIsAdminLoginRoute] = useState<boolean>(
     () => window.location.pathname === "/admin/login",
   );
-  const [activeTab, setActiveTab] = useState<NavTab>("reader");
+  const [activeTab, setActiveTab] = useState<NavTab>("dashboards");
   const [dark, setDark] = useState<boolean>(() => {
     const stored = localStorage.getItem("ulakrss_theme");
     if (stored) return stored === "dark";
@@ -74,7 +74,6 @@ export function App() {
   });
   const [notice, setNotice] = useState<string | null>(null);
   const [activeQueueCount, setActiveQueueCount] = useState(0);
-  const appliedDefaultLandingRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -111,12 +110,6 @@ export function App() {
     setTokens(pats);
     setStats(entryStats);
     setActiveQueueCount(queuePage.active_count);
-    if (!appliedDefaultLandingRef.current) {
-      appliedDefaultLandingRef.current = true;
-      if (dashes.some((d) => d.is_default_landing)) {
-        setActiveTab("dashboards");
-      }
-    }
   }, []);
 
   useEffect(() => {
@@ -228,7 +221,7 @@ export function App() {
                 Ulak<span className="text-[#FA5A05]">RSS</span>
               </span>
               <Badge variant="outline" className="ml-2 text-[10px]">
-                0.9.0-alpha
+                0.9.1-alpha
               </Badge>
             </div>
           </div>
@@ -289,7 +282,7 @@ export function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-4 md:p-6">
+      <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 md:p-6">
         {notice && (
           <div className="mb-4 flex items-center justify-between rounded-lg border bg-card px-4 py-2.5 text-sm shadow-xs">
             <span>{notice}</span>
