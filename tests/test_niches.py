@@ -250,6 +250,14 @@ async def test_niche_invite_sharing_permissions_and_revocation(
     assert alice_entry["is_read"] is False
     assert alice_entry["is_starred"] is False
 
+    # Bob can trigger PDF archiving on an accepted shared niche entry; Charlie (uninvited) gets 404
+    bob_arch = await client.post(f"/api/v1/entries/{entry.id}/archive", headers=bob_headers)
+    assert bob_arch.status_code == 202
+    charlie_arch = await client.post(
+        f"/api/v1/entries/{entry.id}/archive", headers=charlie_headers
+    )
+    assert charlie_arch.status_code == 404
+
     # Bob CANNOT edit, delete, share, or remove shares (403 Forbidden)
     assert (
         await client.patch(

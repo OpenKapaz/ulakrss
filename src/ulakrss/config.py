@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     admin_password: SecretStr | None = None
     admin_login_allowed_ips: str = "127.0.0.1/32,::1/128"
     trusted_proxy_ips: str = ""
-    auth_rate_limit_max_attempts: int = 10
+    auth_rate_limit_max_attempts: int = 5
     auth_rate_limit_window_seconds: int = 300
 
     # Outbound LLM Policy (operator-approved private/internal LLM endpoints)

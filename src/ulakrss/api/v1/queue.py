@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -10,11 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.auth.dependencies import AuthContext, require_any_scope
-from ulakrss.db.models import Dashboard, DashboardSnapshot, Entry, EntryArchive, Subscription
+from ulakrss.db.models import Dashboard, DashboardSnapshot, Entry, EntryArchive
 from ulakrss.db.session import get_db_session
 from ulakrss.schemas.queue import QueueItemKind, QueueItemRead, QueueItemStatus, QueueListResponse
 from ulakrss.services.ai.dashboards import cancel_dashboard_snapshot
 from ulakrss.services.archive.service import cancel_entry_archive
+from ulakrss.services.niches import get_user_accessible_feed_ids
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 
@@ -82,17 +83,17 @@ async def list_queue(
     )
     snap_rows = (await session.execute(snap_stmt)).all()
 
-    arch_stmt = (
-        select(EntryArchive, Entry)
-        .join(Entry, Entry.id == EntryArchive.entry_id)
-        .join(
-            Subscription,
-            (Subscription.feed_id == Entry.feed_id) & (Subscription.user_id == auth.user.id),
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+    arch_rows: list[Any] = []
+    if accessible_feed_ids:
+        arch_stmt = (
+            select(EntryArchive, Entry)
+            .join(Entry, Entry.id == EntryArchive.entry_id)
+            .where(Entry.feed_id.in_(accessible_feed_ids))
+            .order_by(EntryArchive.created_at.desc())
+            .limit(limit)
         )
-        .order_by(EntryArchive.created_at.desc())
-        .limit(limit)
-    )
-    arch_rows = (await session.execute(arch_stmt)).all()
+        arch_rows = list((await session.execute(arch_stmt)).all())
 
     all_items: list[QueueItemRead] = [
         _snapshot_to_queue_item(snap, dash) for snap, dash in snap_rows

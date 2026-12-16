@@ -57,3 +57,14 @@ def test_pkce_s256_pair() -> None:
         .decode("ascii")
     )
     assert challenge == expected
+
+
+@pytest.mark.asyncio
+async def test_security_headers_include_csp(client) -> None:
+    resp = await client.get("/api/v1/health")
+    assert resp.status_code == 200
+    assert resp.headers.get("x-content-type-options") == "nosniff"
+    assert resp.headers.get("x-frame-options") == "SAMEORIGIN"
+    csp = resp.headers.get("content-security-policy", "")
+    assert "default-src 'self'" in csp
+    assert "object-src 'none'" in csp

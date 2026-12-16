@@ -5,12 +5,12 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import and_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.auth.dependencies import AuthContext, require_scope
 from ulakrss.config import Settings, get_settings
-from ulakrss.db.models import Entry, EntryArchive, Subscription
+from ulakrss.db.models import Entry, EntryArchive
 from ulakrss.db.session import get_db_session
 from ulakrss.schemas.feeds import EntryArchiveRead
 from ulakrss.services.archive.service import enqueue_entry_archive
@@ -20,6 +20,7 @@ from ulakrss.services.archive.storage import (
     StorageNotFoundError,
     get_storage_backend,
 )
+from ulakrss.services.niches import get_user_accessible_feed_ids
 
 router = APIRouter(prefix="/entries", tags=["archives"])
 
@@ -35,16 +36,12 @@ async def _ensure_entry_accessible(
     user_id: UUID,
     entry_id: UUID,
 ) -> Entry:
-    stmt = (
-        select(Entry)
-        .join(
-            Subscription,
-            and_(
-                Subscription.feed_id == Entry.feed_id,
-                Subscription.user_id == user_id,
-            ),
-        )
-        .where(Entry.id == entry_id)
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, user_id)
+    if not accessible_feed_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found.")
+    stmt = select(Entry).where(
+        Entry.id == entry_id,
+        Entry.feed_id.in_(accessible_feed_ids),
     )
     entry = (await session.execute(stmt)).scalar_one_or_none()
     if entry is None:

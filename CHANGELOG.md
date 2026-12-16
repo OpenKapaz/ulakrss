@@ -4,6 +4,20 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0-beta] - 2026-12-16
+
+### Milestone
+- **First Beta Release (`1.0.0-beta`):** Validated end-to-end on Kubernetes (`k3s`) with PostgreSQL 16 (`tsvector` FTS, `JSONB`, `FOR UPDATE SKIP LOCKED`), standalone `ulakrss-mcp`, and opt-in per-component ingress `NetworkPolicy` isolation. Beginning with `1.0.0-beta`, incremental Alembic migrations and breaking-change tracking apply for future schema changes.
+
+### Security & Hardening
+- **Content-Security-Policy:** Added a default `Content-Security-Policy` header in `SecurityHeadersMiddleware` across both `ulakrss-api` and `ulakrss-web`.
+- **Tighter Default Auth Rate Limit:** Lowered `auth_rate_limit_max_attempts` default from `10` to `5` per 300s window.
+
+### Fixed
+- **Helm `--reuse-values` Nil Pointer (`networkpolicy-ingress.yaml`):** Guarded nested `networkPolicy.ingress.{web,api,mcp}` dictionaries with `default dict` so upgrades from older releases or partial overrides render cleanly.
+- **Shared Niche PDF Archive & Queue Parity:** Updated `archives.py`, `queue.py`, and `cancel_entry_archive` to use `get_user_accessible_feed_ids` so accepted shared Niche recipients can trigger, download, and manage PDF archives for shared niche entries.
+- **SPA Deep-Link Routing (`ulakrss-web`):** Added safe SPA fallback in `web_app.py` (with path-traversal protection and 404s for missing static assets and `/api/*` or `/mcp/*` routes) so refreshing on deep routes like `/niches` serves `index.html` cleanly.
+
 ## [0.9.1-alpha] - 2026-12-14
 
 ### Changed

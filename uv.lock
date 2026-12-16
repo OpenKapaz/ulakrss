@@ -3174,7 +3174,7 @@ wheels = [
 
 [[package]]
 name = "ulakrss"
-version = "0.9.1a0"
+version = "1.0.0b0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },

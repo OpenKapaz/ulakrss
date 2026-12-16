@@ -266,3 +266,21 @@ def test_egress_and_ingress_enabled_together_distinct_names(tmp_path: Path) -> N
         "ulakrss-api-ingress",
         "ulakrss-mcp-ingress",
     }
+
+
+def test_partial_network_policy_ingress_values_no_nil_pointer(tmp_path: Path) -> None:
+    """Simulates helm upgrade --reuse-values where nested ingress dicts may be omitted."""
+    policies = _render_network_policies(
+        tmp_path,
+        {
+            "networkPolicy": {
+                "ingress": {
+                    "enabled": True,
+                    "web": None,
+                    "api": None,
+                    "mcp": None,
+                }
+            }
+        },
+    )
+    assert policies == {}
