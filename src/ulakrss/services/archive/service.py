@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.config import Settings, get_settings
-from ulakrss.db.models import Entry, EntryArchive, Subscription
+from ulakrss.db.models import Entry, EntryArchive
 from ulakrss.services.archive.pdf import PDFRenderer, PDFRenderError, WeasyPrintRenderer
 from ulakrss.services.archive.storage import (
     StorageBackend,
@@ -195,15 +195,19 @@ async def cancel_entry_archive(
     archive_id: UUID,
     user_id: UUID,
 ) -> tuple[EntryArchive | None, str]:
-    """Cancel a pending or generating EntryArchive if the user is subscribed to its feed."""
+    """Cancel a pending or generating EntryArchive if the user can access its feed."""
+    from ulakrss.services.niches import get_user_accessible_feed_ids
+
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, user_id)
+    if not accessible_feed_ids:
+        return None, "not_found"
     stmt = (
         select(EntryArchive)
         .join(Entry, Entry.id == EntryArchive.entry_id)
-        .join(
-            Subscription,
-            (Subscription.feed_id == Entry.feed_id) & (Subscription.user_id == user_id),
+        .where(
+            EntryArchive.id == archive_id,
+            Entry.feed_id.in_(accessible_feed_ids),
         )
-        .where(EntryArchive.id == archive_id)
     )
     archive = (await session.execute(stmt)).scalar_one_or_none()
     if archive is None:

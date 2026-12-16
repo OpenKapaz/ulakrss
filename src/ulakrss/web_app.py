@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -76,13 +76,57 @@ def create_web_app(
 
     web_dist = _find_web_dist(web_dist_dir)
     if web_dist is not None:
-        index_html = web_dist / "index.html"
+        resolved_dist = web_dist.resolve()
+        index_html = resolved_dist / "index.html"
+        static_asset_exts = {
+            ".js",
+            ".mjs",
+            ".css",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+            ".svg",
+            ".ico",
+            ".map",
+            ".json",
+            ".woff",
+            ".woff2",
+            ".ttf",
+            ".txt",
+            ".xml",
+        }
 
-        @application.get("/admin/login")
-        async def admin_login_spa(_index: Path = index_html) -> FileResponse:
-            return FileResponse(_index)
+        if (resolved_dist / "assets").is_dir():
+            application.mount(
+                "/assets", StaticFiles(directory=str(resolved_dist / "assets")), name="assets"
+            )
 
-        application.mount("/", StaticFiles(directory=str(web_dist), html=True), name="web")
+        @application.get("/{full_path:path}", include_in_schema=False)
+        async def spa_or_static(full_path: str) -> FileResponse:
+            clean = full_path.lstrip("/")
+            if not clean:
+                return FileResponse(index_html)
+            if clean.startswith(("api/", "mcp/", "docs/", "redoc/")) or clean in (
+                "api",
+                "mcp",
+                "docs",
+                "redoc",
+                "openapi.json",
+            ):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+            candidate = (resolved_dist / clean).resolve()
+            if not candidate.is_relative_to(resolved_dist):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+            if candidate.is_file():
+                return FileResponse(candidate)
+
+            suffix = Path(clean).suffix.lower()
+            if suffix in static_asset_exts:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+            return FileResponse(index_html)
 
     return application
 

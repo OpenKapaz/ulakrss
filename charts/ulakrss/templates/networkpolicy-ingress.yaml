@@ -1,16 +1,27 @@
-{{- if .Values.networkPolicy.ingress.enabled }}
-{{- $controllerPeers := .Values.networkPolicy.ingress.controllerPeers | default (list) }}
+{{- $np := .Values.networkPolicy | default dict }}
+{{- $ing := $np.ingress | default dict }}
+{{- $webIng := $ing.web | default dict }}
+{{- $apiIng := $ing.api | default dict }}
+{{- $mcpIng := $ing.mcp | default dict }}
+{{- $webCfg := .Values.web | default dict }}
+{{- $apiCfg := .Values.api | default dict }}
+{{- $mcpCfg := .Values.mcp | default dict }}
+{{- $mcpPublicIngress := $mcpCfg.ingress | default dict }}
+{{- $webPublicIngress := .Values.ingress | default dict }}
+{{- $apiPublicIngress := .Values.apiIngress | default dict }}
+{{- if $ing.enabled }}
+{{- $controllerPeers := $ing.controllerPeers | default (list) }}
 {{- $emitted := false }}
 
-{{- if and .Values.web.enabled .Values.networkPolicy.ingress.web.enabled }}
+{{- if and $webCfg.enabled $webIng.enabled }}
 {{- $webPeers := list }}
-{{- if gt (len (.Values.networkPolicy.ingress.web.from | default (list))) 0 }}
-{{- $webPeers = .Values.networkPolicy.ingress.web.from }}
-{{- else if .Values.ingress.enabled }}
+{{- if gt (len ($webIng.from | default (list))) 0 }}
+{{- $webPeers = $webIng.from }}
+{{- else if $webPublicIngress.enabled }}
 {{- $webPeers = $controllerPeers }}
 {{- end }}
-{{- $webPeers = concat $webPeers (.Values.networkPolicy.ingress.web.extraFrom | default (list)) }}
-{{- $webExtraRules := .Values.networkPolicy.ingress.web.extraRules | default (list) }}
+{{- $webPeers = concat $webPeers ($webIng.extraFrom | default (list)) }}
+{{- $webExtraRules := $webIng.extraRules | default (list) }}
 {{- $emitted = true }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -36,7 +47,7 @@ spec:
         {{- toYaml $webPeers | nindent 8 }}
       ports:
         - protocol: TCP
-          port: {{ .Values.web.port }}
+          port: {{ $webCfg.port | default 8080 }}
     {{- end }}
     {{- with $webExtraRules }}
     {{- toYaml . | nindent 4 }}
@@ -44,16 +55,16 @@ spec:
   {{- end }}
 {{- end }}
 
-{{- if .Values.networkPolicy.ingress.api.enabled }}
-{{- $allowMcp := and .Values.mcp.enabled .Values.networkPolicy.ingress.api.allowFromMcp }}
+{{- if $apiIng.enabled }}
+{{- $allowMcp := and $mcpCfg.enabled ($apiIng.allowFromMcp | default false) }}
 {{- $apiPeers := list }}
-{{- if gt (len (.Values.networkPolicy.ingress.api.from | default (list))) 0 }}
-{{- $apiPeers = .Values.networkPolicy.ingress.api.from }}
-{{- else if .Values.apiIngress.enabled }}
+{{- if gt (len ($apiIng.from | default (list))) 0 }}
+{{- $apiPeers = $apiIng.from }}
+{{- else if $apiPublicIngress.enabled }}
 {{- $apiPeers = $controllerPeers }}
 {{- end }}
-{{- $apiPeers = concat $apiPeers (.Values.networkPolicy.ingress.api.extraFrom | default (list)) }}
-{{- $apiExtraRules := .Values.networkPolicy.ingress.api.extraRules | default (list) }}
+{{- $apiPeers = concat $apiPeers ($apiIng.extraFrom | default (list)) }}
+{{- $apiExtraRules := $apiIng.extraRules | default (list) }}
 {{- if $emitted }}
 ---
 {{- end }}
@@ -86,14 +97,14 @@ spec:
               app.kubernetes.io/component: mcp
       ports:
         - protocol: TCP
-          port: {{ .Values.api.port }}
+          port: {{ $apiCfg.port | default 8000 }}
     {{- end }}
     {{- if gt (len $apiPeers) 0 }}
     - from:
         {{- toYaml $apiPeers | nindent 8 }}
       ports:
         - protocol: TCP
-          port: {{ .Values.api.port }}
+          port: {{ $apiCfg.port | default 8000 }}
     {{- end }}
     {{- with $apiExtraRules }}
     {{- toYaml . | nindent 4 }}
@@ -101,15 +112,15 @@ spec:
   {{- end }}
 {{- end }}
 
-{{- if and .Values.mcp.enabled .Values.networkPolicy.ingress.mcp.enabled }}
+{{- if and $mcpCfg.enabled $mcpIng.enabled }}
 {{- $mcpPeers := list }}
-{{- if gt (len (.Values.networkPolicy.ingress.mcp.from | default (list))) 0 }}
-{{- $mcpPeers = .Values.networkPolicy.ingress.mcp.from }}
-{{- else if .Values.mcp.ingress.enabled }}
+{{- if gt (len ($mcpIng.from | default (list))) 0 }}
+{{- $mcpPeers = $mcpIng.from }}
+{{- else if $mcpPublicIngress.enabled }}
 {{- $mcpPeers = $controllerPeers }}
 {{- end }}
-{{- $mcpPeers = concat $mcpPeers (.Values.networkPolicy.ingress.mcp.extraFrom | default (list)) }}
-{{- $mcpExtraRules := .Values.networkPolicy.ingress.mcp.extraRules | default (list) }}
+{{- $mcpPeers = concat $mcpPeers ($mcpIng.extraFrom | default (list)) }}
+{{- $mcpExtraRules := $mcpIng.extraRules | default (list) }}
 {{- if $emitted }}
 ---
 {{- end }}
@@ -137,7 +148,7 @@ spec:
         {{- toYaml $mcpPeers | nindent 8 }}
       ports:
         - protocol: TCP
-          port: {{ .Values.mcp.port }}
+          port: {{ $mcpCfg.port | default 8001 }}
     {{- end }}
     {{- with $mcpExtraRules }}
     {{- toYaml . | nindent 4 }}

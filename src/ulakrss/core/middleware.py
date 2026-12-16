@@ -15,6 +15,13 @@ class SecurityHeadersMiddleware:
             (b"x-frame-options", b"SAMEORIGIN"),
             (b"referrer-policy", b"strict-origin-when-cross-origin"),
             (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+            (
+                b"content-security-policy",
+                b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                b"img-src 'self' https: http: data:; font-src 'self' data:; "
+                b"connect-src 'self' https: http:; object-src 'none'; "
+                b"base-uri 'self'; frame-ancestors 'self'",
+            ),
         ]
         if enable_hsts:
             headers.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
