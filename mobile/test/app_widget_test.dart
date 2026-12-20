@@ -53,9 +53,40 @@ void main() {
       });
 
       apiDio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
-        if (options.path.endsWith('/api/v1/auth/me') &&
+        final path = options.path;
+        if (path.endsWith('/api/v1/auth/me') &&
             options.headers['Authorization'] == 'Bearer ulak_valid_pat') {
           return jsonResponse(fakeUserJson());
+        }
+        if (path.endsWith('/api/v1/dashboards') ||
+            path.endsWith('/api/v1/subscriptions') ||
+            path.endsWith('/api/v1/entries/tags')) {
+          return jsonResponse(<dynamic>[]);
+        }
+        if (path.endsWith('/api/v1/queue')) {
+          return jsonResponse(<String, dynamic>{'items': <dynamic>[]});
+        }
+        if (path.endsWith('/api/v1/niches')) {
+          return jsonResponse(<String, dynamic>{
+            'owned': <dynamic>[],
+            'shared_with_me': <dynamic>[],
+            'pending_invites': <dynamic>[],
+          });
+        }
+        if (path.endsWith('/api/v1/entries/stats')) {
+          return jsonResponse(<String, dynamic>{
+            'total_unread': 0,
+            'total_starred': 0,
+            'unread_by_feed': <String, int>{},
+            'unread_by_category': <String, int>{},
+          });
+        }
+        if (path.endsWith('/api/v1/entries')) {
+          return jsonResponse(<String, dynamic>{
+            'items': <dynamic>[],
+            'next_cursor': null,
+            'has_more': false,
+          });
         }
         return jsonResponse(<String, String>{'detail': 'Unauthorized'}, statusCode: 401);
       });
@@ -100,8 +131,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Defaults to Smart Dashboards landing tab.
-      expect(find.text('Smart Dashboards'), findsWidgets);
-      expect(find.text('Coming in Milestone 2'), findsWidgets);
+      expect(find.text('Smart Dashboards'), findsOneWidget);
+      expect(find.text('No Smart Dashboards yet'), findsOneWidget);
       expect(await tokenStorage.readPatToken(), 'ulak_valid_pat');
 
       // Navigate to Settings tab.
