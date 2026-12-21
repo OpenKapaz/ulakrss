@@ -14,7 +14,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.mmtechslv.ulakrss.auth</string>
+			<string>org.openkapaz.ulakrss.auth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>ulakrss</string>

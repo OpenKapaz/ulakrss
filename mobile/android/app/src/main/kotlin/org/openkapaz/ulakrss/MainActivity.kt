@@ -1,4 +1,4 @@
-package com.mmtechslv.ulakrss
+package org.openkapaz.ulakrss
 
 import io.flutter.embedding.android.FlutterActivity
 

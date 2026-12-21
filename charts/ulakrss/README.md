@@ -2,7 +2,7 @@
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/ulakrss)](https://artifacthub.io/packages/search?repo=ulakrss)
 
-Official Kubernetes Helm chart for **[UlakRSS](https://github.com/mmtechslv/ulakrss)** — a self-hostable, multi-user RSS reader and AI-powered news intelligence hub.
+Official Kubernetes Helm chart for **[UlakRSS](https://github.com/OpenKapaz/ulakrss)** — a self-hostable, multi-user RSS reader and AI-powered news intelligence hub.
 
 ## Architecture
 
@@ -25,7 +25,7 @@ This chart deploys cleanly separated, least-privilege components from a single c
 
 ## Quickstart (No Git Clone Required)
 
-Prebuilt charts are published both as a **classic Helm repository** (indexed on **Artifact Hub**) and as an **OCI artifact**, paired with multi-arch (`linux/amd64`, `linux/arm64`) images at **`ghcr.io/mmtechslv/ulakrss`**.
+Prebuilt charts are published both as a **classic Helm repository** (indexed on **Artifact Hub**) and as an **OCI artifact**, paired with multi-arch (`linux/amd64`, `linux/arm64`) images at **`ghcr.io/openkapaz/ulakrss`**.
 
 Generate a Fernet `ENCRYPTION_KEY` first:
 ```bash
@@ -35,7 +35,7 @@ ENCRYPTION_KEY=$(python3 -c "import base64, os; print(base64.urlsafe_b64encode(o
 ### Option 1: Classic Helm Repository (Artifact Hub Compatible)
 
 ```bash
-helm repo add ulakrss https://mmtechslv.github.io/ulakrss
+helm repo add ulakrss https://openkapaz.github.io/ulakrss
 helm repo update
 
 helm upgrade --install ulakrss ulakrss/ulakrss \
@@ -52,7 +52,7 @@ helm upgrade --install ulakrss ulakrss/ulakrss \
 ### Option 2: OCI Registry (`ghcr.io`)
 
 ```bash
-helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
+helm upgrade --install ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
   --version 1.0.0-beta \
   --namespace ulakrss --create-namespace \
   --set postgresql.enabled=true \
@@ -140,7 +140,7 @@ archiveStorage:
 
 Install or upgrade:
 ```bash
-helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
+helm upgrade --install ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
   --version 1.0.0-beta \
   --namespace ulakrss --create-namespace \
   -f my-values.yaml
@@ -150,7 +150,7 @@ helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
 
 Single-node clusters (`local-path` StorageClass) support `ReadWriteOnce` PVCs instead of `ReadWriteMany`:
 ```bash
-helm upgrade --install ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
+helm upgrade --install ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
   --version 1.0.0-beta \
   --namespace ulakrss --create-namespace \
   --set postgresql.enabled=true \
@@ -180,7 +180,7 @@ helm upgrade --install ulakrss charts/ulakrss --namespace ulakrss --create-names
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `image.repository` | `ghcr.io/mmtechslv/ulakrss` | Container image repository |
+| `image.repository` | `ghcr.io/openkapaz/ulakrss` | Container image repository |
 | `image.tag` | `""` *(defaults to `Chart.appVersion`)* | Image tag |
 | `image.pullPolicy` | `IfNotPresent` | Kubernetes image pull policy |
 | `api.replicaCount` | `2` | Number of `api` replicas |
@@ -272,10 +272,10 @@ networkPolicy:
 
 ```bash
 # Inspect chart metadata or default values
-helm show values oci://ghcr.io/mmtechslv/charts/ulakrss --version 1.0.0-beta
+helm show values oci://ghcr.io/openkapaz/charts/ulakrss --version 1.0.0-beta
 
 # Upgrade to a new release
-helm upgrade ulakrss oci://ghcr.io/mmtechslv/charts/ulakrss \
+helm upgrade ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
   --version <new-version> \
   --namespace ulakrss \
   -f my-values.yaml
@@ -289,6 +289,6 @@ helm uninstall ulakrss --namespace ulakrss
 ## Artifact Hub
 
 This repository is compatible with **[Artifact Hub](https://artifacthub.io)**:
-- **Classic Helm repository URL:** `https://mmtechslv.github.io/ulakrss` (backed by GitHub Pages `gh-pages` branch with `index.yaml` and `artifacthub-repo.yml`)
-- **OCI repository URL:** `oci://ghcr.io/mmtechslv/charts/ulakrss`
+- **Classic Helm repository URL:** `https://openkapaz.github.io/ulakrss` (backed by GitHub Pages `gh-pages` branch with `index.yaml` and `artifacthub-repo.yml`)
+- **OCI repository URL:** `oci://ghcr.io/openkapaz/charts/ulakrss`
 - **Verified Publisher badge:** Once added on Artifact Hub, copy the generated `repositoryID` into `charts/artifacthub-repo.yml` and commit/sync it to `gh-pages`.

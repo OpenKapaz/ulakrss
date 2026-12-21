@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     http_timeout_seconds: float = 15.0
     http_max_redirects: int = 5
     http_max_response_bytes: int = 10 * 1024 * 1024  # 10 MiB
-    http_user_agent: str = f"UlakRSS/{__version__} (+https://github.com/mmtechslv/ulakrss)"
+    http_user_agent: str = f"UlakRSS/{__version__} (+https://github.com/OpenKapaz/ulakrss)"
 
     # Opt-In Web Page PDF Archiving (docs/SPEC.md Section 8)
     archive_global_auto_enabled: bool = False
