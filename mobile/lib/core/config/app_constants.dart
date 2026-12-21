@@ -11,6 +11,7 @@ abstract final class AppConstants {
   // Core API v1 paths — Auth & Health
   static const String healthPath = '/api/v1/health';
   static const String authMePath = '/api/v1/auth/me';
+  static const String authTokensPath = '/api/v1/auth/tokens';
   static const String oidcLoginPath = '/api/v1/auth/oidc/login';
   static const String mobileOidcConfigPath = '/api/v1/auth/mobile/oidc/config';
   static const String mobileOidcExchangePath =
@@ -29,8 +30,21 @@ abstract final class AppConstants {
   static const String entriesStatsPath = '/api/v1/entries/stats';
   static const String entriesMarkReadPath = '/api/v1/entries/mark-read';
   static const String subscriptionsPath = '/api/v1/subscriptions';
+  static const String subscriptionsDiscoverPath =
+      '/api/v1/subscriptions/discover';
+  static const String subscriptionsImportOpmlPath =
+      '/api/v1/subscriptions/import/opml';
+  static const String subscriptionsExportOpmlPath =
+      '/api/v1/subscriptions/export/opml';
   static const String nichesPath = '/api/v1/niches';
   static const String queuePath = '/api/v1/queue';
+
+  // Core API v1 paths — Chat & AI Governance
+  static const String chatStreamPath = '/api/v1/chat/stream';
+  static const String chatArchivesPath = '/api/v1/chat/archives';
+  static const String aiConfigsPath = '/api/v1/ai-configs';
+  static const String aiTaggingPath = '/api/v1/ai-configs/tagging';
+  static const String aiTaggingRetagPath = '/api/v1/ai-configs/tagging/retag';
 
   // Branding assets
   static const String logoLightAsset = 'assets/branding/logo.png';
