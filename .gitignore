@@ -237,3 +237,14 @@ data/
 # Web frontend build outputs & dependencies
 web/node_modules/
 web/dist/
+
+# Flutter & Android build outputs, caches, and signing secrets
+!mobile/lib/**/data/
+*.jks
+*.keystore
+**/key.properties
+mobile/android/local.properties
+mobile/build/
+mobile/.dart_tool/
+*.apk
+*.aab
