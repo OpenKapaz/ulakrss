@@ -148,11 +148,13 @@ void main() {
       expect(await prefs.readThemeMode(), ThemeMode.dark);
 
       // Sign out returns to Login screen and clears credentials.
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('sign_out_button')),
-        200,
-        scrollable: find.byType(Scrollable).first,
+      await tester.drag(
+        find.byType(ListView).last,
+        const Offset(0, -400),
       );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('sign_out_button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('sign_out_button')));
       await tester.pumpAndSettle();
 
