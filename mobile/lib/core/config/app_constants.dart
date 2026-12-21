@@ -8,7 +8,7 @@ abstract final class AppConstants {
   static const String callbackUrlScheme = 'ulakrss';
   static const String mobileRedirectUri = 'ulakrss://auth/callback';
 
-  // Core API v1 paths
+  // Core API v1 paths — Auth & Health
   static const String healthPath = '/api/v1/health';
   static const String authMePath = '/api/v1/auth/me';
   static const String oidcLoginPath = '/api/v1/auth/oidc/login';
@@ -17,6 +17,20 @@ abstract final class AppConstants {
       '/api/v1/auth/mobile/oidc/exchange';
   static const String mobileRefreshPath = '/api/v1/auth/mobile/refresh';
   static const String mobileLogoutPath = '/api/v1/auth/mobile/logout';
+
+  // Core API v1 paths — Dashboards & Snapshots
+  static const String dashboardsPath = '/api/v1/dashboards';
+  static const String dashboardsReorderPath = '/api/v1/dashboards/reorder';
+  static const String snapshotsPath = '/api/v1/snapshots';
+
+  // Core API v1 paths — Reader, Subscriptions, Niches & Queue
+  static const String entriesPath = '/api/v1/entries';
+  static const String entriesTagsPath = '/api/v1/entries/tags';
+  static const String entriesStatsPath = '/api/v1/entries/stats';
+  static const String entriesMarkReadPath = '/api/v1/entries/mark-read';
+  static const String subscriptionsPath = '/api/v1/subscriptions';
+  static const String nichesPath = '/api/v1/niches';
+  static const String queuePath = '/api/v1/queue';
 
   // Branding assets
   static const String logoLightAsset = 'assets/branding/logo.png';
