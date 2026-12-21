@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/mmtechslv/ulakrss
+  repository: ghcr.io/openkapaz/ulakrss
   pullPolicy: IfNotPresent
   tag: ""
 
