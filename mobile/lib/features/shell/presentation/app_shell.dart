@@ -6,161 +6,84 @@ import 'package:ulakrss/core/storage/token_storage.dart';
 import 'package:ulakrss/core/theme/theme_provider.dart';
 import 'package:ulakrss/core/widgets/brand_logo.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
+import 'package:ulakrss/features/chat/presentation/chat_screen.dart';
 import 'package:ulakrss/features/dashboards/presentation/dashboards_screen.dart';
+import 'package:ulakrss/features/feeds/presentation/feeds_screen.dart';
+import 'package:ulakrss/features/niches/presentation/niches_screen.dart';
+import 'package:ulakrss/features/niches/providers/niches_provider.dart';
+import 'package:ulakrss/features/queue/presentation/queue_screen.dart';
 import 'package:ulakrss/features/reader/presentation/reader_screen.dart';
+import 'package:ulakrss/features/settings/presentation/ai_settings_screen.dart';
+import 'package:ulakrss/features/settings/presentation/api_tokens_screen.dart';
+import 'package:ulakrss/features/shell/providers/shell_provider.dart';
 
 /// Main bottom-navigation shell defaulting to Smart Dashboards (index 0).
-class AppShell extends StatefulWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({super.key});
-
-  @override
-  State<AppShell> createState() => _AppShellState();
-}
-
-class _AppShellState extends State<AppShell> {
-  int _selectedIndex = 0;
 
   static const List<Widget> _pages = <Widget>[
     DashboardsScreen(),
     ReaderScreen(),
-    _SectionPlaceholderScaffold(
-      title: 'Niches',
-      subtitle:
-          'Dynamic topic slices across feeds, categories, and tags with invite-based sharing.',
-      icon: Icons.layers_outlined,
-      milestoneLabel: 'Milestone 3',
-    ),
-    _SectionPlaceholderScaffold(
-      title: 'Agent Chat',
-      subtitle:
-          'Interactive SSE chat scoped by timeframe, feeds, and tags with read-only archives.',
-      icon: Icons.forum_outlined,
-      milestoneLabel: 'Milestone 3',
-    ),
+    NichesScreen(),
+    ChatScreen(),
     _SettingsScaffold(),
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selectedIndex = ref.watch(shellTabIndexProvider);
+    final pendingInvites = ref.watch(
+      nichesControllerProvider.select((s) => s.pendingInvites.length),
+    );
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: _pages),
+      body: IndexedStack(index: selectedIndex, children: _pages),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: colorScheme.outline)),
         ),
         child: NavigationBar(
-          selectedIndex: _selectedIndex,
+          selectedIndex: selectedIndex,
           onDestinationSelected: (index) =>
-              setState(() => _selectedIndex = index),
-          destinations: const <NavigationDestination>[
-            NavigationDestination(
+              ref.read(shellTabIndexProvider.notifier).setTab(index),
+          destinations: <NavigationDestination>[
+            const NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),
               selectedIcon: Icon(Icons.dashboard),
               label: 'Dashboards',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.menu_book_outlined),
               selectedIcon: Icon(Icons.menu_book),
               label: 'Reader',
             ),
             NavigationDestination(
-              icon: Icon(Icons.layers_outlined),
-              selectedIcon: Icon(Icons.layers),
+              icon: Badge(
+                isLabelVisible: pendingInvites > 0,
+                backgroundColor: colorScheme.secondary,
+                label: Text('$pendingInvites'),
+                child: const Icon(Icons.layers_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: pendingInvites > 0,
+                backgroundColor: colorScheme.secondary,
+                label: Text('$pendingInvites'),
+                child: const Icon(Icons.layers),
+              ),
               label: 'Niches',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.forum_outlined),
               selectedIcon: Icon(Icons.forum),
               label: 'Chat',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.settings_outlined),
               selectedIcon: Icon(Icons.settings),
               label: 'Settings',
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionPlaceholderScaffold extends StatelessWidget {
-  const _SectionPlaceholderScaffold({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.milestoneLabel,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final String milestoneLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: Row(
-          children: <Widget>[
-            const BrandLogo(height: 24, markOnly: true),
-            const SizedBox(width: 10),
-            Text(title),
-          ],
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(color: colorScheme.outline, height: 1),
-        ),
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: colorScheme.secondary.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icon, size: 30, color: colorScheme.secondary),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      title,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      subtitle,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Chip(label: Text('Coming in $milestoneLabel')),
-                  ],
-                ),
-              ),
-            ),
-          ),
         ),
       ),
     );
@@ -311,28 +234,63 @@ class _SettingsScaffold extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
-          const Card(
+          Card(
             child: Column(
               children: <Widget>[
                 ListTile(
-                  leading: Icon(Icons.rss_feed_outlined),
-                  title: Text('Feeds & OPML'),
-                  subtitle: Text('Subscribe, discover, import/export'),
-                  trailing: Chip(label: Text('M3')),
+                  key: const Key('settings_feeds_tile'),
+                  leading: const Icon(Icons.rss_feed_outlined),
+                  title: const Text('Feeds & OPML'),
+                  subtitle: const Text('Subscribe, discover, import/export'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const FeedsScreen(),
+                    ),
+                  ),
                 ),
-                Divider(),
+                const Divider(),
                 ListTile(
-                  leading: Icon(Icons.checklist_outlined),
-                  title: Text('Action Queue'),
-                  subtitle: Text('Monitor and cancel background jobs'),
-                  trailing: Chip(label: Text('M3')),
+                  key: const Key('settings_queue_tile'),
+                  leading: const Icon(Icons.checklist_outlined),
+                  title: const Text('Action Queue'),
+                  subtitle: const Text('Monitor and cancel background jobs'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const QueueScreen(),
+                    ),
+                  ),
                 ),
-                Divider(),
+                const Divider(),
                 ListTile(
-                  leading: Icon(Icons.key_outlined),
-                  title: Text('API Tokens & AI Settings'),
-                  subtitle: Text('Manage PATs and BYOK providers'),
-                  trailing: Chip(label: Text('M3')),
+                  key: const Key('settings_ai_tile'),
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: const Text('AI Providers & Tagging'),
+                  subtitle: Text(
+                    user?.aiManagedByAdmin == true
+                        ? 'Managed by administrator'
+                        : 'BYOK providers and auto-tagging',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AiSettingsScreen(),
+                    ),
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  key: const Key('settings_tokens_tile'),
+                  leading: const Icon(Icons.key_outlined),
+                  title: const Text('API Tokens'),
+                  subtitle: const Text('Create and revoke Personal Access Tokens'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ApiTokensScreen(),
+                    ),
+                  ),
                 ),
               ],
             ),
