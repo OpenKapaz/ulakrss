@@ -18,9 +18,25 @@ import {
   apiClient,
   type Dashboard,
   type DashboardSnapshot,
+  type DigestCitation,
   type Subscription,
   type TagCount,
 } from "@/api";
+import {
+  InlineCitation,
+  InlineCitationCard,
+  InlineCitationCardBody,
+  InlineCitationCardTrigger,
+  InlineCitationCarousel,
+  InlineCitationCarouselContent,
+  InlineCitationCarouselHeader,
+  InlineCitationCarouselIndex,
+  InlineCitationCarouselItem,
+  InlineCitationCarouselNext,
+  InlineCitationCarouselPrev,
+  InlineCitationSource,
+  InlineCitationText,
+} from "@/components/ai-elements/inline-citation";
 import { FeedCombobox } from "@/components/FeedCombobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +47,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Combobox } from "@/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
@@ -330,12 +347,16 @@ export function DashboardsView({
       [targetDashId]: { snapshotId: "", status: "pending" },
     }));
     try {
+      const targetTitle =
+        orderedDashboards.find((d) => d.id === targetDashId)?.title ?? "dashboard";
       const res = await apiClient.refreshDashboard(targetDashId);
+      onNotice(`Queued digest refresh for "${targetTitle}".`);
       setActiveJobsByDash((prev) => ({
         ...prev,
         [targetDashId]: { snapshotId: res.snapshot_id, status: "pending" },
       }));
       let wasCancelled = false;
+      let completed = false;
       await apiClient.streamSSE(res.stream_url, { method: "GET" }, (event, data) => {
         if (event === "status" && typeof data === "object" && data && "status" in data) {
           const st = (data as { status: string }).status;
@@ -353,6 +374,7 @@ export function DashboardsView({
             }));
           }
         } else if (event === "snapshot") {
+          completed = true;
           setActiveJobsByDash((prev) => {
             const next = { ...prev };
             delete next[targetDashId];
@@ -365,6 +387,8 @@ export function DashboardsView({
       });
       if (wasCancelled) {
         onNotice("Digest generation cancelled.");
+      } else if (completed) {
+        onNotice(`Digest updated for "${targetTitle}".`);
       }
       if (activeIdRef.current === targetDashId) {
         const page = await apiClient.listSnapshots(targetDashId);
@@ -824,18 +848,18 @@ export function DashboardsView({
               <div className="flex flex-wrap items-center gap-2">
                 {snapshots.length > 0 && (
                   <div className="flex items-center gap-1">
-                    <select
-                      aria-label="Snapshot archive switcher"
+                    <Combobox
+                      ariaLabel="Snapshot archive switcher"
                       value={activeSnapId ?? ""}
-                      onChange={(e) => setActiveSnapId(e.target.value)}
-                      className="h-9 rounded-md border border-input bg-background px-2.5 text-xs shadow-xs outline-none focus-visible:border-ring"
-                    >
-                      {snapshots.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {new Date(s.created_at).toLocaleString()} ({s.status})
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={setActiveSnapId}
+                      className="h-9 w-[230px]"
+                      placeholder="Select snapshot..."
+                      searchPlaceholder="Search snapshots..."
+                      options={snapshots.map((s) => ({
+                        value: s.id,
+                        label: `${new Date(s.created_at).toLocaleString()} (${s.status})`,
+                      }))}
+                    />
                     {activeSnapshot && (
                       <Button
                         size="icon"
@@ -953,16 +977,67 @@ export function DashboardsView({
                   )}
 
                   <div className="grid gap-4 md:grid-cols-2">
-                    {digest.sections.map((section, idx) => (
-                      <Card key={idx} className="gap-3 py-4">
-                        <CardHeader className="px-4">
-                          <CardTitle className="text-base">{section.heading}</CardTitle>
-                        </CardHeader>
-                        <CardContent className="px-4 text-sm leading-relaxed text-muted-foreground">
-                          {section.summary}
-                        </CardContent>
-                      </Card>
-                    ))}
+                    {digest.sections.map((section, idx) => {
+                      const citationById = new Map(
+                        digest.citations.map((c) => [c.entry_id, c]),
+                      );
+                      const resolved: DigestCitation[] = (section.citation_entry_ids ?? [])
+                        .map((id) => citationById.get(id))
+                        .filter((c): c is DigestCitation => Boolean(c));
+                      const sectionCitations =
+                        resolved.length > 0 ? resolved : digest.citations;
+                      const cleanSummary = section.summary
+                        .replace(
+                          /\s*\[[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\]/g,
+                          "",
+                        )
+                        .trim();
+
+                      return (
+                        <Card key={idx} className="gap-3 py-4">
+                          <CardHeader className="px-4">
+                            <CardTitle className="text-base">{section.heading}</CardTitle>
+                          </CardHeader>
+                          <CardContent className="px-4 text-sm leading-relaxed text-muted-foreground">
+                            {sectionCitations.length > 0 ? (
+                              <InlineCitation>
+                                <InlineCitationText>{cleanSummary}</InlineCitationText>
+                                <InlineCitationCard>
+                                  <InlineCitationCardTrigger
+                                    sources={sectionCitations.map((c) => c.url)}
+                                  />
+                                  <InlineCitationCardBody>
+                                    <InlineCitationCarousel>
+                                      {sectionCitations.length > 1 && (
+                                        <InlineCitationCarouselHeader>
+                                          <InlineCitationCarouselIndex />
+                                          <div className="flex items-center gap-0.5">
+                                            <InlineCitationCarouselPrev />
+                                            <InlineCitationCarouselNext />
+                                          </div>
+                                        </InlineCitationCarouselHeader>
+                                      )}
+                                      <InlineCitationCarouselContent>
+                                        {sectionCitations.map((c) => (
+                                          <InlineCitationCarouselItem key={c.entry_id}>
+                                            <InlineCitationSource
+                                              title={c.title}
+                                              url={c.url}
+                                            />
+                                          </InlineCitationCarouselItem>
+                                        ))}
+                                      </InlineCitationCarouselContent>
+                                    </InlineCitationCarousel>
+                                  </InlineCitationCardBody>
+                                </InlineCitationCard>
+                              </InlineCitation>
+                            ) : (
+                              cleanSummary
+                            )}
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
                   </div>
 
                   {digest.citations.length > 0 && (
