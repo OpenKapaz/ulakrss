@@ -1,4 +1,14 @@
 @import "tailwindcss";
+@import "./typeset.css";
+
+.typeset-docs {
+  --typeset-font-body: var(--font-manrope);
+  --typeset-font-heading: var(--font-oxanium);
+  --typeset-font-mono: var(--font-jetbrains-mono);
+  --typeset-size: 18px;
+  --typeset-leading: 1.9;
+  --typeset-flow: 1em;
+}
 
 @custom-variant dark (&:is(.dark *));
 
@@ -38,6 +48,9 @@
 
 :root {
   --radius: 0.625rem;
+  --font-manrope: "Manrope Variable", system-ui, sans-serif;
+  --font-oxanium: "Oxanium Variable", "Manrope Variable", system-ui, sans-serif;
+  --font-jetbrains-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
   --background: oklch(1 0 0);
   --foreground: oklch(0.141 0.005 285.823);
   --card: oklch(1 0 0);
@@ -104,61 +117,4 @@
   body {
     @apply bg-background text-foreground;
   }
-}
-
-/* Editorial prose styling for nh3-sanitized RSS article HTML */
-.rss-prose {
-  @apply text-[15px] leading-7 text-foreground/90;
-}
-.rss-prose h1,
-.rss-prose h2,
-.rss-prose h3,
-.rss-prose h4 {
-  @apply mt-6 mb-2 font-semibold tracking-tight text-foreground;
-}
-.rss-prose h2 {
-  @apply text-xl;
-}
-.rss-prose h3 {
-  @apply text-lg;
-}
-.rss-prose p {
-  @apply my-3.5;
-}
-.rss-prose a {
-  @apply font-medium text-foreground underline decoration-muted-foreground/60 underline-offset-4 hover:decoration-foreground;
-}
-.rss-prose ul,
-.rss-prose ol {
-  @apply my-3.5 pl-6;
-}
-.rss-prose ul {
-  @apply list-disc;
-}
-.rss-prose ol {
-  @apply list-decimal;
-}
-.rss-prose li {
-  @apply my-1;
-}
-.rss-prose blockquote {
-  @apply my-4 border-l-2 border-border pl-4 italic text-muted-foreground;
-}
-.rss-prose pre {
-  @apply my-4 overflow-x-auto rounded-lg border bg-muted p-4 text-xs;
-}
-.rss-prose code {
-  @apply rounded bg-muted px-1.5 py-0.5 font-mono text-[13px];
-}
-.rss-prose pre code {
-  @apply bg-transparent p-0;
-}
-.rss-prose img {
-  @apply my-4 h-auto max-w-full rounded-lg border;
-}
-.rss-prose figure {
-  @apply my-5;
-}
-.rss-prose figcaption {
-  @apply mt-1.5 text-center text-xs text-muted-foreground;
 }
