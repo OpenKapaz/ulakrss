@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:ulakrss/core/network/api_client.dart';
+import 'package:ulakrss/core/storage/offline_cache.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
 import 'package:ulakrss/features/reader/data/reader_repository.dart';
 import 'package:ulakrss/features/reader/models/reader_models.dart';
@@ -23,6 +24,9 @@ class ReaderState {
     this.searchQuery = '',
     this.isLoading = false,
     this.isLoadingMore = false,
+    this.isOffline = false,
+    this.cachedAt,
+    this.pendingSyncCount = 0,
     this.errorMessage,
     this.noticeMessage,
   });
@@ -43,6 +47,9 @@ class ReaderState {
   final String searchQuery;
   final bool isLoading;
   final bool isLoadingMore;
+  final bool isOffline;
+  final DateTime? cachedAt;
+  final int pendingSyncCount;
   final String? errorMessage;
   final String? noticeMessage;
 
@@ -120,6 +127,9 @@ class ReaderState {
     String? searchQuery,
     bool? isLoading,
     bool? isLoadingMore,
+    bool? isOffline,
+    Object? cachedAt = _unset,
+    int? pendingSyncCount,
     Object? errorMessage = _unset,
     Object? noticeMessage = _unset,
   }) {
@@ -144,6 +154,11 @@ class ReaderState {
       searchQuery: searchQuery ?? this.searchQuery,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      isOffline: isOffline ?? this.isOffline,
+      cachedAt: identical(cachedAt, _unset)
+          ? this.cachedAt
+          : cachedAt as DateTime?,
+      pendingSyncCount: pendingSyncCount ?? this.pendingSyncCount,
       errorMessage: identical(errorMessage, _unset)
           ? this.errorMessage
           : errorMessage as String?,
@@ -165,9 +180,220 @@ class ReaderController extends Notifier<ReaderState> {
     return const ReaderState(isLoading: true);
   }
 
+  static const int _maxCachedEntries = 100;
+
+  Future<int> _flushPendingMutations() async {
+    final cache = ref.read(offlineCacheStoreProvider);
+    final pending = await cache.readPendingMutations();
+    if (pending.isEmpty) return 0;
+
+    final repo = ref.read(readerRepositoryProvider);
+    final remaining = <PendingEntryMutation>[];
+    var synced = 0;
+
+    for (final mutation in pending) {
+      try {
+        await repo.updateEntryState(
+          mutation.entryId,
+          isRead: mutation.isRead,
+          isStarred: mutation.isStarred,
+        );
+        synced += 1;
+      } on ApiException catch (err) {
+        if (err.isNetworkError) {
+          remaining.add(mutation);
+        }
+        // Drop non-network failures (e.g. deleted entry / 404).
+      }
+    }
+
+    await cache.savePendingMutations(remaining);
+    if (synced > 0 && remaining.isEmpty && ref.mounted) {
+      state = state.copyWith(
+        noticeMessage:
+            'Synced $synced offline ${synced == 1 ? "change" : "changes"}.',
+      );
+    }
+    return remaining.length;
+  }
+
+  List<EntryItem> _overlayMutations(
+    List<EntryItem> items,
+    List<PendingEntryMutation> mutations,
+  ) {
+    if (mutations.isEmpty) return items;
+    final byId = <String, PendingEntryMutation>{
+      for (final m in mutations) m.entryId: m,
+    };
+    return items
+        .map((entry) {
+          final m = byId[entry.id];
+          if (m == null) return entry;
+          return entry.copyWith(
+            isRead: m.isRead ?? entry.isRead,
+            isStarred: m.isStarred ?? entry.isStarred,
+          );
+        })
+        .toList(growable: false);
+  }
+
+  List<EntryItem> _filterOfflineEntries(CachedReaderSnapshot snapshot) {
+    Set<String>? allowedFeedIds;
+    if (state.feedId != null) {
+      allowedFeedIds = <String>{state.feedId!};
+    }
+    if (state.nicheId != null) {
+      final niche = snapshot.niches
+          .where((n) => n.id == state.nicheId)
+          .firstOrNull;
+      final nicheFeedIds = niche == null
+          ? <String>{}
+          : niche.resolvedFeeds.map((f) => f.id).toSet();
+      allowedFeedIds = allowedFeedIds == null
+          ? nicheFeedIds
+          : allowedFeedIds.intersection(nicheFeedIds);
+    }
+    if (state.category != null) {
+      final catFeedIds = snapshot.subscriptions
+          .where(
+            (s) =>
+                s.category?.trim().toLowerCase() ==
+                state.category!.trim().toLowerCase(),
+          )
+          .map((s) => s.feedId)
+          .toSet();
+      allowedFeedIds = allowedFeedIds == null
+          ? catFeedIds
+          : allowedFeedIds.intersection(catFeedIds);
+    }
+
+    final query = state.searchQuery.trim().toLowerCase();
+    final requiredTags = state.selectedTags
+        .map((t) => t.trim().toLowerCase())
+        .where((t) => t.isNotEmpty)
+        .toSet();
+
+    return snapshot.entries
+        .where((entry) {
+          if (allowedFeedIds != null && !allowedFeedIds.contains(entry.feedId)) {
+            return false;
+          }
+          if (state.unreadOnly && entry.isRead) return false;
+          if (state.starredOnly && !entry.isStarred) return false;
+          if (requiredTags.isNotEmpty) {
+            final entryTags = entry.tags.map((t) => t.toLowerCase()).toSet();
+            if (!requiredTags.every(entryTags.contains)) return false;
+          }
+          if (query.isNotEmpty) {
+            final haystack =
+                '${entry.title} ${entry.contentText} ${entry.feedTitle ?? ''} ${entry.tags.join(' ')}'
+                    .toLowerCase();
+            if (!haystack.contains(query)) return false;
+          }
+          return true;
+        })
+        .toList(growable: false);
+  }
+
+  Future<bool> _applyOfflineFallback({String? fallbackError}) async {
+    final cache = ref.read(offlineCacheStoreProvider);
+    final snapshot = await cache.readReaderSnapshot();
+    final pending = await cache.readPendingMutations();
+    if (!ref.mounted) return false;
+
+    if (snapshot == null) {
+      state = state.copyWith(
+        isLoading: false,
+        isOffline: true,
+        pendingSyncCount: pending.length,
+        errorMessage: fallbackError,
+      );
+      return false;
+    }
+
+    final filtered = _overlayMutations(
+      _filterOfflineEntries(snapshot),
+      pending,
+    );
+    state = state.copyWith(
+      subscriptions: snapshot.subscriptions,
+      niches: snapshot.niches,
+      topTags: snapshot.topTags,
+      stats: snapshot.stats,
+      entries: filtered,
+      nextCursor: null,
+      hasMore: false,
+      isLoading: false,
+      isOffline: true,
+      cachedAt: snapshot.cachedAt,
+      pendingSyncCount: pending.length,
+      errorMessage: null,
+    );
+    return true;
+  }
+
+  Future<void> _queueOfflineMutation(
+    String entryId, {
+    bool? isRead,
+    bool? isStarred,
+  }) async {
+    final cache = ref.read(offlineCacheStoreProvider);
+    final current = List<PendingEntryMutation>.from(
+      await cache.readPendingMutations(),
+    );
+    final idx = current.indexWhere((m) => m.entryId == entryId);
+    if (idx >= 0) {
+      current[idx] = current[idx].merge(isRead: isRead, isStarred: isStarred);
+    } else {
+      current.add(
+        PendingEntryMutation(
+          entryId: entryId,
+          isRead: isRead,
+          isStarred: isStarred,
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+    }
+    await cache.savePendingMutations(current);
+
+    final snapshot = await cache.readReaderSnapshot();
+    if (snapshot != null) {
+      final updatedEntries = snapshot.entries
+          .map(
+            (e) => e.id == entryId
+                ? e.copyWith(
+                    isRead: isRead ?? e.isRead,
+                    isStarred: isStarred ?? e.isStarred,
+                  )
+                : e,
+          )
+          .toList(growable: false);
+      await cache.saveReaderSnapshot(
+        CachedReaderSnapshot(
+          entries: updatedEntries,
+          subscriptions: snapshot.subscriptions,
+          niches: snapshot.niches,
+          topTags: snapshot.topTags,
+          stats: snapshot.stats,
+          cachedAt: snapshot.cachedAt,
+        ),
+      );
+    }
+
+    if (ref.mounted) {
+      state = state.copyWith(
+        isOffline: true,
+        pendingSyncCount: current.length,
+        noticeMessage: 'Saved offline — will sync when online.',
+      );
+    }
+  }
+
   Future<void> refreshAll() async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     final repo = ref.read(readerRepositoryProvider);
+    final pendingCount = await _flushPendingMutations();
+    if (!ref.mounted) return;
     try {
       final results = await Future.wait<Object>(<Future<Object>>[
         repo.listSubscriptions(),
@@ -187,20 +413,49 @@ class ReaderController extends Notifier<ReaderState> {
       ]);
       if (!ref.mounted) return;
 
+      final subscriptions = results[0] as List<SubscriptionItem>;
+      final niches = results[1] as List<NicheSummary>;
+      final topTags = results[2] as List<TagCountItem>;
+      final stats = results[3] as EntryStats;
       final page = results[4] as CursorPageResult<EntryItem>;
+
       state = state.copyWith(
-        subscriptions: results[0] as List<SubscriptionItem>,
-        niches: results[1] as List<NicheSummary>,
-        topTags: results[2] as List<TagCountItem>,
-        stats: results[3] as EntryStats,
+        subscriptions: subscriptions,
+        niches: niches,
+        topTags: topTags,
+        stats: stats,
         entries: page.items,
         nextCursor: page.nextCursor,
         hasMore: page.hasMore,
         isLoading: false,
+        isOffline: false,
+        cachedAt: null,
+        pendingSyncCount: pendingCount,
       );
+
+      if (!state.hasActiveFilters) {
+        await ref.read(offlineCacheStoreProvider).saveReaderSnapshot(
+          CachedReaderSnapshot(
+            entries: page.items.take(_maxCachedEntries).toList(growable: false),
+            subscriptions: subscriptions,
+            niches: niches,
+            topTags: topTags,
+            stats: stats,
+            cachedAt: DateTime.now().toUtc(),
+          ),
+        );
+      }
     } on ApiException catch (err) {
       if (!ref.mounted) return;
-      state = state.copyWith(isLoading: false, errorMessage: err.message);
+      if (err.isNetworkError) {
+        await _applyOfflineFallback(fallbackError: err.message);
+        return;
+      }
+      state = state.copyWith(
+        isLoading: false,
+        pendingSyncCount: pendingCount,
+        errorMessage: err.message,
+      );
     }
   }
 
@@ -224,6 +479,8 @@ class ReaderController extends Notifier<ReaderState> {
         nextCursor: page.nextCursor,
         hasMore: page.hasMore,
         isLoading: false,
+        isOffline: false,
+        cachedAt: null,
       );
       // Refresh facets quietly.
       try {
@@ -236,6 +493,10 @@ class ReaderController extends Notifier<ReaderState> {
       }
     } on ApiException catch (err) {
       if (!ref.mounted) return;
+      if (err.isNetworkError) {
+        await _applyOfflineFallback(fallbackError: err.message);
+        return;
+      }
       state = state.copyWith(isLoading: false, errorMessage: err.message);
     }
   }
@@ -374,6 +635,10 @@ class ReaderController extends Notifier<ReaderState> {
       await _refreshStatsQuietly();
     } on ApiException catch (err) {
       if (!ref.mounted) return;
+      if (err.isNetworkError) {
+        await _queueOfflineMutation(entryId, isRead: nextValue);
+        return;
+      }
       state = state.copyWith(entries: previousEntries, errorMessage: err.message);
     }
   }
@@ -401,6 +666,10 @@ class ReaderController extends Notifier<ReaderState> {
       await _refreshStatsQuietly();
     } on ApiException catch (err) {
       if (!ref.mounted) return;
+      if (err.isNetworkError) {
+        await _queueOfflineMutation(entryId, isStarred: nextValue);
+        return;
+      }
       state = state.copyWith(entries: previousEntries, errorMessage: err.message);
     }
   }

@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -98,3 +98,48 @@ jobs:
           name: ulakrss-android-apk
           path: mobile/build/app/outputs/flutter-apk/*.apk
           retention-days: 14
+
+  publish-release-apk:
+    name: Attach Android APK to GitHub Release
+    needs: analyze-test-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ulakrss-android-apk
+          path: dist
+
+      - name: Package APK checksum and attach to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -f dist/app-release.apk ]; then
+            OUT="dist/ulakrss-${TAG}-android.apk"
+            cp dist/app-release.apk "$OUT"
+          elif [ -f dist/app-release-unsigned.apk ]; then
+            OUT="dist/ulakrss-${TAG}-android-unsigned.apk"
+            cp dist/app-release-unsigned.apk "$OUT"
+          else
+            echo "No APK found in dist/" >&2
+            ls -la dist/ >&2
+            exit 1
+          fi
+
+          (cd dist && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
+
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            if [[ "$TAG" == *-* ]]; then
+              gh release create "$TAG" --repo "$REPO" --title "UlakRSS $TAG" --generate-notes --prerelease
+            else
+              gh release create "$TAG" --repo "$REPO" --title "UlakRSS $TAG" --generate-notes --latest
+            fi
+          fi
+
+          gh release upload "$TAG" "$OUT" "${OUT}.sha256" --repo "$REPO" --clobber

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:ulakrss/core/config/app_constants.dart';
+import 'package:ulakrss/core/platform/share_intent_service.dart';
 import 'package:ulakrss/core/storage/token_storage.dart';
 import 'package:ulakrss/core/theme/theme_provider.dart';
 import 'package:ulakrss/core/widgets/brand_logo.dart';
@@ -18,9 +21,14 @@ import 'package:ulakrss/features/settings/presentation/api_tokens_screen.dart';
 import 'package:ulakrss/features/shell/providers/shell_provider.dart';
 
 /// Main bottom-navigation shell defaulting to Smart Dashboards (index 0).
-class AppShell extends ConsumerWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
   static const List<Widget> _pages = <Widget>[
     DashboardsScreen(),
     ReaderScreen(),
@@ -29,8 +37,49 @@ class AppShell extends ConsumerWidget {
     _SettingsScaffold(),
   ];
 
+  StreamSubscription<String>? _shareSub;
+  bool _isShareSheetOpen = false;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    Future<void>.microtask(_initShareReceiver);
+  }
+
+  Future<void> _initShareReceiver() async {
+    final shareService = ref.read(shareIntentServiceProvider);
+    _shareSub = shareService.sharedUrls.listen((url) {
+      unawaited(_openSharedFeedSheet(url));
+    });
+    final initialUrl = await shareService.consumeInitialSharedUrl();
+    if (initialUrl != null && mounted) {
+      await _openSharedFeedSheet(initialUrl);
+    }
+  }
+
+  Future<void> _openSharedFeedSheet(String url) async {
+    if (!mounted || _isShareSheetOpen) return;
+    _isShareSheetOpen = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => AddFeedSheet(initialUrl: url, autoDiscover: true),
+      );
+    } finally {
+      _isShareSheetOpen = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _shareSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final selectedIndex = ref.watch(shellTabIndexProvider);
     final pendingInvites = ref.watch(
       nichesControllerProvider.select((s) => s.pendingInvites.length),

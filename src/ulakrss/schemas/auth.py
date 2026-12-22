@@ -49,6 +49,14 @@ class APITokenCreateResponse(APITokenRead):
     token: str
 
 
+class MobileOIDCConfigResponse(BaseModel):
+    authorization_endpoint: str
+    client_id: str
+    scope: str
+    redirect_uri: str
+    allowed_redirect_uris: list[str]
+
+
 class MobileOIDCExchangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

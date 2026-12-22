@@ -23,7 +23,7 @@ class FeedsScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => const _AddFeedSheet(),
+      builder: (_) => const AddFeedSheet(),
     );
   }
 
@@ -340,14 +340,21 @@ class _FeedBadge extends StatelessWidget {
   }
 }
 
-class _AddFeedSheet extends ConsumerStatefulWidget {
-  const _AddFeedSheet();
+class AddFeedSheet extends ConsumerStatefulWidget {
+  const AddFeedSheet({
+    super.key,
+    this.initialUrl,
+    this.autoDiscover = false,
+  });
+
+  final String? initialUrl;
+  final bool autoDiscover;
 
   @override
-  ConsumerState<_AddFeedSheet> createState() => _AddFeedSheetState();
+  ConsumerState<AddFeedSheet> createState() => _AddFeedSheetState();
 }
 
-class _AddFeedSheetState extends ConsumerState<_AddFeedSheet> {
+class _AddFeedSheetState extends ConsumerState<AddFeedSheet> {
   final _urlController = TextEditingController();
   final _titleController = TextEditingController();
   final _categoryController = TextEditingController();
@@ -355,6 +362,18 @@ class _AddFeedSheetState extends ConsumerState<_AddFeedSheet> {
   bool _discovering = false;
   List<DiscoveredFeedItem> _discovered = const <DiscoveredFeedItem>[];
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialUrl?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      _urlController.text = initial;
+      if (widget.autoDiscover) {
+        Future<void>.microtask(_discover);
+      }
+    }
+  }
 
   @override
   void dispose() {

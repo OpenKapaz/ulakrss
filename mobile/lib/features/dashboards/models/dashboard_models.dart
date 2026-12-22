@@ -36,6 +36,26 @@ class DashboardItem {
 
   bool get isMetaDigest => sourceDashboardIds.isNotEmpty;
 
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'title': title,
+      'prompt': prompt,
+      'feed_ids': feedIds,
+      'categories': categories,
+      'tags': tags,
+      'source_dashboard_ids': sourceDashboardIds,
+      'position': position,
+      'is_default_landing': isDefaultLanding,
+      'timeframe_days': timeframeDays,
+      'auto_schedule_enabled': autoScheduleEnabled,
+      'schedule_cron': scheduleCron,
+      'max_archived_snapshots': maxArchivedSnapshots,
+      'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt.toIso8601String(),
+    };
+  }
+
   factory DashboardItem.fromJson(Map<String, dynamic> json) {
     return DashboardItem(
       id: json['id'] as String,
@@ -119,6 +139,14 @@ class DigestCitation {
   final String title;
   final String? url;
 
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'entry_id': entryId,
+      'title': title,
+      'url': url,
+    };
+  }
+
   factory DigestCitation.fromJson(Map<String, dynamic> json) {
     return DigestCitation(
       entryId: json['entry_id'] as String,
@@ -138,6 +166,14 @@ class DigestSection {
   final String heading;
   final String summary;
   final List<String> citationEntryIds;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'heading': heading,
+      'summary': summary,
+      'citation_entry_ids': citationEntryIds,
+    };
+  }
 
   factory DigestSection.fromJson(Map<String, dynamic> json) {
     return DigestSection(
@@ -168,6 +204,15 @@ class DashboardDigest {
       }
     }
     return null;
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'headline': headline,
+      'sections': sections.map((s) => s.toJson()).toList(growable: false),
+      'key_takeaways': keyTakeaways,
+      'citations': citations.map((c) => c.toJson()).toList(growable: false),
+    };
   }
 
   factory DashboardDigest.fromJson(Map<String, dynamic> json) {
@@ -222,6 +267,28 @@ class DashboardSnapshotItem {
       status == 'completed' || status == 'failed' || status == 'cancelled';
   bool get isActive => status == 'pending' || status == 'generating';
   bool get isCompleted => status == 'completed';
+
+  Map<String, dynamic> toJson() {
+    Map<String, dynamic>? contentJson;
+    if (digest != null) {
+      contentJson = digest!.toJson();
+    } else if (errorDetail != null) {
+      contentJson = <String, dynamic>{'error': errorDetail};
+    }
+    return <String, dynamic>{
+      'id': id,
+      'dashboard_id': dashboardId,
+      'period_start': periodStart.toIso8601String(),
+      'period_end': periodEnd.toIso8601String(),
+      'trigger_type': triggerType,
+      'status': status,
+      'content_json': contentJson,
+      'source_entry_ids': sourceEntryIds,
+      'model_used': modelUsed,
+      'token_usage': tokenUsage,
+      'created_at': createdAt.toIso8601String(),
+    };
+  }
 
   factory DashboardSnapshotItem.fromJson(Map<String, dynamic> json) {
     final content = json['content_json'];
