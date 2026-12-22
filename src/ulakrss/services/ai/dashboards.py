@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -41,6 +42,72 @@ from ulakrss.services.ai.prompts import (
 from ulakrss.services.tagging import is_user_ai_managed, resolve_global_ai_config
 
 logger = logging.getLogger(__name__)
+
+_INLINE_UUID_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+_TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
+_STOP_WORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "are",
+        "was",
+        "were",
+        "have",
+        "has",
+        "had",
+        "not",
+        "but",
+        "about",
+        "into",
+        "over",
+        "after",
+        "new",
+    }
+)
+
+
+def _tokenize_for_match(text: str) -> set[str]:
+    return {t for t in _TOKEN_RE.findall(text.lower()) if t not in _STOP_WORDS}
+
+
+def _extract_inline_valid_ids(text: str, valid_ids: set[UUID]) -> list[UUID]:
+    found: list[UUID] = []
+    seen: set[UUID] = set()
+    for raw in _INLINE_UUID_RE.findall(text):
+        try:
+            uid = UUID(raw)
+        except ValueError:
+            continue
+        if uid in valid_ids and uid not in seen:
+            seen.add(uid)
+            found.append(uid)
+    return found
+
+
+def _pick_best_matching_id(
+    section_text: str,
+    candidates: dict[UUID, str],
+    preferred_ids: set[UUID],
+) -> UUID | None:
+    if not candidates:
+        return None
+    sec_tokens = _tokenize_for_match(section_text)
+    best_id: UUID | None = None
+    best_score = -1
+    for cid, ctext in candidates.items():
+        overlap = len(sec_tokens & _tokenize_for_match(ctext)) if sec_tokens else 0
+        score = overlap * 2 + (1 if cid in preferred_ids else 0)
+        if score > best_score:
+            best_score = score
+            best_id = cid
+    return best_id
 
 
 class AIConfigMissingError(ValueError):
@@ -83,7 +150,9 @@ async def resolve_user_ai_config(
     if ai_config_id is not None:
         stmt = stmt.where(UserAIConfig.id == ai_config_id)
     else:
-        stmt = stmt.order_by(UserAIConfig.updated_at.desc()).limit(1)
+        stmt = stmt.order_by(
+            UserAIConfig.is_default.desc(), UserAIConfig.updated_at.desc()
+        ).limit(1)
 
     config = (await session.execute(stmt)).scalar_one_or_none()
     if config is None:
@@ -169,14 +238,36 @@ async def fetch_dashboard_entries(
 
 
 def _sanitize_digest_citations(digest: DashboardDigest, entries: list[Entry]) -> DashboardDigest:
-    """Keep only citations that reference actual source entries fetched for this snapshot."""
+    """Keep only valid citations, harvest inline UUIDs, and guarantee each section has >=1 ref."""
     entry_map = {entry.id: entry for entry in entries}
     valid_ids = set(entry_map.keys())
+    cited_preferred = {c.entry_id for c in digest.citations if c.entry_id in valid_ids}
+    candidate_texts = {
+        entry.id: f"{entry.title or ''} {(entry.content_text or '')[:400]}"
+        for entry in entries
+    }
 
     cleaned_sections = []
     referenced_ids: list[UUID] = []
     for section in digest.sections:
-        filtered = [eid for eid in section.citation_entry_ids if eid in valid_ids]
+        filtered: list[UUID] = []
+        seen_sec: set[UUID] = set()
+        for eid in section.citation_entry_ids:
+            if eid in valid_ids and eid not in seen_sec:
+                seen_sec.add(eid)
+                filtered.append(eid)
+        for eid in _extract_inline_valid_ids(section.summary, valid_ids):
+            if eid not in seen_sec:
+                seen_sec.add(eid)
+                filtered.append(eid)
+        if not filtered and entries:
+            fallback_id = _pick_best_matching_id(
+                f"{section.heading} {section.summary}",
+                candidate_texts,
+                cited_preferred,
+            )
+            if fallback_id is not None:
+                filtered.append(fallback_id)
         referenced_ids.extend(filtered)
         cleaned_sections.append(section.model_copy(update={"citation_entry_ids": filtered}))
 
@@ -441,16 +532,29 @@ async def generate_snapshot(
                 user_prompt=meta_prompt,
             )
             valid_cids = set(citation_pool.keys())
-            cleaned_secs = [
-                sec.model_copy(
-                    update={
-                        "citation_entry_ids": [
-                            eid for eid in sec.citation_entry_ids if eid in valid_cids
-                        ]
-                    }
-                )
-                for sec in digest.sections
-            ]
+            meta_preferred = {c.entry_id for c in digest.citations if c.entry_id in valid_cids}
+            meta_candidates = {cid: cit.title for cid, cit in citation_pool.items()}
+            cleaned_secs = []
+            for sec in digest.sections:
+                sec_cids: list[UUID] = []
+                seen_sec: set[UUID] = set()
+                for eid in sec.citation_entry_ids:
+                    if eid in valid_cids and eid not in seen_sec:
+                        seen_sec.add(eid)
+                        sec_cids.append(eid)
+                for eid in _extract_inline_valid_ids(sec.summary, valid_cids):
+                    if eid not in seen_sec:
+                        seen_sec.add(eid)
+                        sec_cids.append(eid)
+                if not sec_cids and citation_pool:
+                    fallback_id = _pick_best_matching_id(
+                        f"{sec.heading} {sec.summary}",
+                        meta_candidates,
+                        meta_preferred,
+                    )
+                    if fallback_id is not None:
+                        sec_cids.append(fallback_id)
+                cleaned_secs.append(sec.model_copy(update={"citation_entry_ids": sec_cids}))
             seen_cits: set[UUID] = set()
             cleaned_cits: list[DigestCitation] = []
             for sec in cleaned_secs:

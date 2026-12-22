@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.conftest import make_session_headers
 from ulakrss.api.v1.ai_configs import get_ai_config_llm_client
 from ulakrss.config import Settings
-from ulakrss.db.models import Dashboard, DashboardSnapshot, User
-from ulakrss.schemas.ai import DashboardDigest
+from ulakrss.db.models import Dashboard, DashboardSnapshot, Entry, User
+from ulakrss.schemas.ai import DashboardDigest, DigestCitation, DigestSection
+from ulakrss.services.ai.dashboards import _sanitize_digest_citations, resolve_user_ai_config
 from ulakrss.services.ai.llm import ResolvedLLMConfig
 
 
@@ -158,3 +159,121 @@ def test_export_openapi_script_writes_valid_openapi_31(tmp_path: Path) -> None:
     assert "/api/v1/ai-configs/{config_id}/test" in loaded["paths"]
     assert "/api/v1/snapshots/{snapshot_id}" in loaded["paths"]
     assert schema["openapi"] == loaded["openapi"]
+
+
+async def test_multi_agent_ai_config_default_lifecycle(
+    client: httpx.AsyncClient,
+    test_settings: Settings,
+    db_session: AsyncSession,
+    alice: User,
+) -> None:
+    headers = make_session_headers(test_settings, alice)
+
+    # First config automatically becomes default.
+    r1 = await client.post(
+        "/api/v1/ai-configs",
+        json={"name": "Fast", "provider": "openai", "model_name": "gpt-4o-mini"},
+        headers=headers,
+    )
+    assert r1.status_code == 201
+    c1 = r1.json()
+    assert c1["name"] == "Fast"
+    assert c1["is_default"] is True
+
+    # Second config with is_default=False keeps first as default.
+    r2 = await client.post(
+        "/api/v1/ai-configs",
+        json={
+            "name": "Deep",
+            "provider": "anthropic",
+            "model_name": "claude-sonnet-4-5",
+            "is_default": False,
+        },
+        headers=headers,
+    )
+    assert r2.status_code == 201
+    c2 = r2.json()
+    assert c2["name"] == "Deep"
+    assert c2["is_default"] is False
+
+    resolved_before = await resolve_user_ai_config(
+        db_session, user_id=alice.id, settings=test_settings
+    )
+    assert resolved_before.model_name == "gpt-4o-mini"
+
+    # PATCH sets second config as default and clears first.
+    patch_res = await client.patch(
+        f"/api/v1/ai-configs/{c2['id']}",
+        json={"is_default": True},
+        headers=headers,
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["is_default"] is True
+
+    listed = (await client.get("/api/v1/ai-configs", headers=headers)).json()
+    assert [item["id"] for item in listed] == [c2["id"], c1["id"]]
+    assert listed[0]["is_default"] is True
+    assert listed[1]["is_default"] is False
+
+    resolved_after = await resolve_user_ai_config(
+        db_session, user_id=alice.id, settings=test_settings
+    )
+    assert resolved_after.model_name == "claude-sonnet-4-5"
+
+    # Deleting default promotes remaining config.
+    del_res = await client.delete(f"/api/v1/ai-configs/{c2['id']}", headers=headers)
+    assert del_res.status_code == 204
+    remaining = (await client.get("/api/v1/ai-configs", headers=headers)).json()
+    assert len(remaining) == 1
+    assert remaining[0]["id"] == c1["id"]
+    assert remaining[0]["is_default"] is True
+
+
+def test_sanitize_digest_citations_harvests_inline_and_guarantees_section_refs() -> None:
+    from uuid import uuid4
+
+    now = datetime.now(UTC)
+    e1 = Entry(
+        id=uuid4(),
+        feed_id=uuid4(),
+        guid="g1",
+        title="Kubernetes 1.32 Release Notes",
+        url="https://k8s.example.com/1-32",
+        content_text="Kubernetes scheduler improvements and sidecar container updates.",
+        content_html="",
+        published_at=now,
+    )
+    e2 = Entry(
+        id=uuid4(),
+        feed_id=uuid4(),
+        guid="g2",
+        title="OpenSSL Security Advisory",
+        url="https://openssl.example.com/advisory",
+        content_text="Critical TLS handshake vulnerability patched in 3.4.1.",
+        content_html="",
+        published_at=now,
+    )
+
+    digest = DashboardDigest(
+        headline="Weekly Tech Radar",
+        sections=[
+            DigestSection(
+                heading="Inline UUID Section",
+                summary=f"Details covered in [{e2.id}].",
+                citation_entry_ids=[],
+            ),
+            DigestSection(
+                heading="Kubernetes Updates",
+                summary="New Kubernetes scheduler improvements landed this week.",
+                citation_entry_ids=[],
+            ),
+        ],
+        key_takeaways=["Upgrade TLS libraries."],
+        citations=[DigestCitation(entry_id=e2.id, title=e2.title, url=e2.url)],
+    )
+
+    sanitized = _sanitize_digest_citations(digest, [e1, e2])
+    assert sanitized.sections[0].citation_entry_ids == [e2.id]
+    assert sanitized.sections[1].citation_entry_ids == [e1.id]
+    cited_ids = {c.entry_id for c in sanitized.citations}
+    assert cited_ids == {e1.id, e2.id}
