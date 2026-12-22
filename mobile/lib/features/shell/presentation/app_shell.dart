@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:ulakrss/core/config/app_constants.dart';
 import 'package:ulakrss/core/platform/share_intent_service.dart';
 import 'package:ulakrss/core/storage/token_storage.dart';
 import 'package:ulakrss/core/theme/theme_provider.dart';
 import 'package:ulakrss/core/widgets/brand_logo.dart';
+import 'package:ulakrss/features/auth/models/health_status.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
 import 'package:ulakrss/features/chat/presentation/chat_screen.dart';
 import 'package:ulakrss/features/dashboards/presentation/dashboards_screen.dart';
@@ -84,6 +86,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     final pendingInvites = ref.watch(
       nichesControllerProvider.select((s) => s.pendingInvites.length),
     );
+    final hasVersionMismatch = ref.watch(
+      authControllerProvider.select((s) => s.hasVersionMismatch),
+    );
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -94,8 +99,14 @@ class _AppShellState extends ConsumerState<AppShell> {
         ),
         child: NavigationBar(
           selectedIndex: selectedIndex,
-          onDestinationSelected: (index) =>
-              ref.read(shellTabIndexProvider.notifier).setTab(index),
+          onDestinationSelected: (index) {
+            ref.read(shellTabIndexProvider.notifier).setTab(index);
+            if (index == 4) {
+              unawaited(
+                ref.read(authControllerProvider.notifier).refreshServerHealth(),
+              );
+            }
+          },
           destinations: <NavigationDestination>[
             const NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),
@@ -127,9 +138,19 @@ class _AppShellState extends ConsumerState<AppShell> {
               selectedIcon: Icon(Icons.forum),
               label: 'Chat',
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings),
+            NavigationDestination(
+              icon: Badge(
+                key: const Key('settings_version_badge'),
+                isLabelVisible: hasVersionMismatch,
+                backgroundColor: colorScheme.secondary,
+                child: const Icon(Icons.settings_outlined),
+              ),
+              selectedIcon: Badge(
+                key: const Key('settings_version_badge_selected'),
+                isLabelVisible: hasVersionMismatch,
+                backgroundColor: colorScheme.secondary,
+                child: const Icon(Icons.settings),
+              ),
               label: 'Settings',
             ),
           ],
@@ -171,10 +192,88 @@ class _SettingsScaffold extends ConsumerWidget {
           child: Divider(color: colorScheme.outline, height: 1),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          Card(
+      body: RefreshIndicator(
+        onRefresh: () =>
+            ref.read(authControllerProvider.notifier).refreshServerHealth(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          children: <Widget>[
+            if (authState.hasVersionMismatch &&
+                authState.serverHealth != null) ...<Widget>[
+              Card(
+                key: const Key('version_mismatch_banner'),
+                color: colorScheme.primaryContainer,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: colorScheme.secondary),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.system_update_alt_rounded,
+                            color: colorScheme.secondary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'App version mismatch',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: colorScheme.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'This app (v${AppConstants.appVersion}) does not match '
+                        'your server '
+                        '(v${normalizeAppVersion(authState.serverHealth!.version)}). '
+                        'Please update the app to avoid compatibility issues.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        key: const Key('version_mismatch_update_button'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colorScheme.secondary,
+                          foregroundColor: colorScheme.onSecondary,
+                        ),
+                        onPressed: () async {
+                          final uri = Uri.parse(AppConstants.releasesUrl);
+                          final launched = await launchUrl(
+                            uri,
+                            mode: LaunchMode.externalApplication,
+                          );
+                          if (!launched && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Could not open the releases page.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                        label: const Text('Download update'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -220,6 +319,14 @@ class _SettingsScaffold extends ConsumerWidget {
                   const Divider(),
                   const SizedBox(height: 12),
                   _InfoRow(label: 'Server', value: authState.serverUrl ?? '-'),
+                  if (authState.serverHealth != null) ...<Widget>[
+                    const SizedBox(height: 8),
+                    _InfoRow(
+                      label: 'Server version',
+                      value:
+                          'v${normalizeAppVersion(authState.serverHealth!.version)}',
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   _InfoRow(label: 'Auth method', value: authLabel),
                   if (user != null) ...<Widget>[
@@ -364,6 +471,7 @@ class _SettingsScaffold extends ConsumerWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }
