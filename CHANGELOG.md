@@ -4,6 +4,13 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0-beta.2] - 2026-12-22
+
+### Added
+- **Backend Mobile OIDC Discovery:** Added `GET /api/v1/auth/mobile/oidc/config` returning authorization endpoint, client ID, scopes, and allowed mobile redirect URIs.
+- **Mobile Reader Typography & Offline Mode:** Added persisted `Aa` reader typography controls (`Sans`/`Serif`/`Mono`, font size, line spacing), atomic local offline caching for Reader articles and Smart Dashboards digests, queued offline read/star mutation sync, and compact offline status banners.
+- **Android Share-Sheet Feed Receiver & Signed Release APKs:** Added Android `ACTION_SEND` (`text/plain`) receiver to auto-discover shared URLs in `AddFeedSheet`, automated signed Android APK + SHA-256 checksum uploads to `v*` GitHub Releases, and added an unsigned iOS CI verification workflow.
+
 ## [1.0.0-beta.1] - 2026-12-22
 
 ### Added

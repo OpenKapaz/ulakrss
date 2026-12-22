@@ -53,7 +53,7 @@ helm upgrade --install ulakrss ulakrss/ulakrss \
 
 ```bash
 helm upgrade --install ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
-  --version 1.0.0-beta.1 \
+  --version 1.0.0-beta.2 \
   --namespace ulakrss --create-namespace \
   --set postgresql.enabled=true \
   --set postgresql.auth.password="change-me-strong-password" \
@@ -141,7 +141,7 @@ archiveStorage:
 Install or upgrade:
 ```bash
 helm upgrade --install ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
-  --version 1.0.0-beta.1 \
+  --version 1.0.0-beta.2 \
   --namespace ulakrss --create-namespace \
   -f my-values.yaml
 ```
@@ -151,7 +151,7 @@ helm upgrade --install ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
 Single-node clusters (`local-path` StorageClass) support `ReadWriteOnce` PVCs instead of `ReadWriteMany`:
 ```bash
 helm upgrade --install ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
-  --version 1.0.0-beta.1 \
+  --version 1.0.0-beta.2 \
   --namespace ulakrss --create-namespace \
   --set postgresql.enabled=true \
   --set postgresql.auth.password="dev-password" \
@@ -272,7 +272,7 @@ networkPolicy:
 
 ```bash
 # Inspect chart metadata or default values
-helm show values oci://ghcr.io/openkapaz/charts/ulakrss --version 1.0.0-beta.1
+helm show values oci://ghcr.io/openkapaz/charts/ulakrss --version 1.0.0-beta.2
 
 # Upgrade to a new release
 helm upgrade ulakrss oci://ghcr.io/openkapaz/charts/ulakrss \
