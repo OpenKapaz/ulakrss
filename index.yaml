@@ -15,11 +15,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 1.0.0-beta
@@ -32,8 +32,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: 81f818d0bc574cb7d27f94698ff50ed1458a135944583dec97bc9e812c65807a
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -42,14 +42,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-1.0.0-beta/ulakrss-1.0.0-beta.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-1.0.0-beta/ulakrss-1.0.0-beta.tgz
     version: 1.0.0-beta
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -65,11 +65,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.9.1-alpha
@@ -82,8 +82,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: 314b64bbccc0c4a140d21be1d0885f39f33fda2f4f6140e74bfa90f192bb09cc
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -92,14 +92,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.9.1-alpha/ulakrss-0.9.1-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.9.1-alpha/ulakrss-0.9.1-alpha.tgz
     version: 0.9.1-alpha
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -115,11 +115,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.9.0-alpha
@@ -132,8 +132,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: c2e22539be22f436221a8377884daaed551332f52900f6b02ae20984f71cc28f
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -142,14 +142,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.9.0-alpha/ulakrss-0.9.0-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.9.0-alpha/ulakrss-0.9.0-alpha.tgz
     version: 0.9.0-alpha
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -165,11 +165,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.8.0-alpha
@@ -182,8 +182,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: 85cb7bf3ffe687da7c4d28994149e94ee0ac36f0573866d300d2a0a1026117d3
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -192,14 +192,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.8.0-alpha/ulakrss-0.8.0-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.8.0-alpha/ulakrss-0.8.0-alpha.tgz
     version: 0.8.0-alpha
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -215,11 +215,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.7.0-alpha
@@ -232,8 +232,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: 0937ff5d3d073e2f30a8e4358276d93fd4940bcbdaccbd51ae97458a0a88f754
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -242,14 +242,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.7.0-alpha/ulakrss-0.7.0-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.7.0-alpha/ulakrss-0.7.0-alpha.tgz
     version: 0.7.0-alpha
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -265,11 +265,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.6.0-alpha
@@ -282,8 +282,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: 5dca3b2240e7a242e6e3c8cc6b2ea33206a15c0eee47c826b940ec9c9879685d
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -292,14 +292,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.6.0-alpha/ulakrss-0.6.0-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.6.0-alpha/ulakrss-0.6.0-alpha.tgz
     version: 0.6.0-alpha
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -315,11 +315,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.5.0-alpha
@@ -332,8 +332,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: 9c9f9d5596bb019b5c719ea45781026fc16e135121ad83ccaf98336daac07fe0
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -342,14 +342,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.5.0-alpha/ulakrss-0.5.0-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.5.0-alpha/ulakrss-0.5.0-alpha.tgz
     version: 0.5.0-alpha
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -369,11 +369,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.4.0-alpha
@@ -386,8 +386,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: 0e017e673430f28b3e3ab96607ead497eda45971ec9f8059483fa08803907d11
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -396,14 +396,14 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.4.0-alpha/ulakrss-0.4.0-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.4.0-alpha/ulakrss-0.4.0-alpha.tgz
     version: 0.4.0-alpha
   - annotations:
       artifacthub.io/category: ai-machine-learning
@@ -421,11 +421,11 @@ entries:
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
         - name: Source
-          url: https://github.com/mmtechslv/ulakrss
+          url: https://github.com/OpenKapaz/ulakrss
         - name: Documentation
-          url: https://github.com/mmtechslv/ulakrss/blob/main/charts/ulakrss/README.md
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
         - name: Issues
-          url: https://github.com/mmtechslv/ulakrss/issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
       artifacthub.io/prerelease: "true"
     apiVersion: v2
     appVersion: 0.3.0-alpha
@@ -438,8 +438,8 @@ entries:
     description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
       hub
     digest: f520dcdec645774cdb46a0c8ba037288b349649a424f8786e4bbfbe02975f912
-    home: https://github.com/mmtechslv/ulakrss
-    icon: https://raw.githubusercontent.com/mmtechslv/ulakrss/main/web/public/logo-mark.png
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
     keywords:
     - rss
     - ai
@@ -448,13 +448,13 @@ entries:
     - weasyprint
     kubeVersion: '>=1.25.0-0'
     maintainers:
-    - name: mmtechslv
-      url: https://github.com/mmtechslv
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
     name: ulakrss
     sources:
-    - https://github.com/mmtechslv/ulakrss
+    - https://github.com/OpenKapaz/ulakrss
     type: application
     urls:
-    - https://github.com/mmtechslv/ulakrss/releases/download/ulakrss-0.3.0-alpha/ulakrss-0.3.0-alpha.tgz
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.3.0-alpha/ulakrss-0.3.0-alpha.tgz
     version: 0.3.0-alpha
 generated: "2026-12-16T14:31:53.947700499Z"
