@@ -1,7 +1,7 @@
 /// Application-wide constants aligned with the UlakRSS backend API.
 abstract final class AppConstants {
   static const String appName = 'UlakRSS';
-  static const String appVersion = '1.0.0-beta.2';
+  static const String appVersion = '1.0.0-beta.3';
   static const String releasesUrl =
       'https://github.com/OpenKapaz/ulakrss/releases';
 
