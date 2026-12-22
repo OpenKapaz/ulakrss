@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.auth.dependencies import AuthContext, require_scope
@@ -65,10 +65,12 @@ def _ensure_not_admin_managed(user: User) -> None:
 def _to_read(cfg: UserAIConfig) -> AIConfigRead:
     return AIConfigRead(
         id=cfg.id,
+        name=cfg.name,
         provider=cfg.provider,
         model_name=cfg.model_name,
         base_url=cfg.base_url,
         has_api_key=bool(cfg.encrypted_api_key),
+        is_default=cfg.is_default,
         created_at=cfg.created_at,
         updated_at=cfg.updated_at,
     )
@@ -171,7 +173,7 @@ async def list_ai_configs(
     stmt = (
         select(UserAIConfig)
         .where(UserAIConfig.user_id == auth.user.id)
-        .order_by(UserAIConfig.updated_at.desc())
+        .order_by(UserAIConfig.is_default.desc(), UserAIConfig.updated_at.desc())
     )
     configs = (await session.execute(stmt)).scalars().all()
     return [_to_read(cfg) for cfg in configs]
@@ -209,13 +211,27 @@ async def create_ai_config(
                 detail=str(exc),
             ) from exc
 
+    count_stmt = select(func.count(UserAIConfig.id)).where(
+        UserAIConfig.user_id == auth.user.id
+    )
+    existing_count = int((await session.execute(count_stmt)).scalar_one() or 0)
+    make_default = bool(body.is_default) or existing_count == 0
+    if make_default and existing_count > 0:
+        await session.execute(
+            update(UserAIConfig)
+            .where(UserAIConfig.user_id == auth.user.id)
+            .values(is_default=False)
+        )
+
     now = utcnow()
     cfg = UserAIConfig(
         user_id=auth.user.id,
+        name=body.name.strip() if body.name and body.name.strip() else None,
         provider=body.provider.strip().lower(),
         model_name=body.model_name.strip(),
         base_url=base_url,
         encrypted_api_key=encrypted_key,
+        is_default=make_default,
         created_at=now,
         updated_at=now,
     )
@@ -245,10 +261,26 @@ async def update_ai_config(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="AI config not found.")
 
     updates = body.model_dump(exclude_unset=True)
+    if "name" in updates:
+        raw_name = updates["name"]
+        cfg.name = str(raw_name).strip() if raw_name and str(raw_name).strip() else None
     if "provider" in updates and updates["provider"] is not None:
         cfg.provider = str(updates["provider"]).strip().lower()
     if "model_name" in updates and updates["model_name"] is not None:
         cfg.model_name = str(updates["model_name"]).strip()
+    if "is_default" in updates and updates["is_default"] is not None:
+        if updates["is_default"]:
+            await session.execute(
+                update(UserAIConfig)
+                .where(
+                    UserAIConfig.user_id == auth.user.id,
+                    UserAIConfig.id != cfg.id,
+                )
+                .values(is_default=False)
+            )
+            cfg.is_default = True
+        else:
+            cfg.is_default = False
     if "base_url" in updates:
         next_base_url = normalize_llm_base_url(
             cfg.provider,
@@ -303,7 +335,19 @@ async def delete_ai_config(
         if auth.user.tagging_method == "ai":
             auth.user.tagging_method = "default"
 
+    was_default = cfg.is_default
     await session.delete(cfg)
+    await session.flush()
+    if was_default:
+        replacement_stmt = (
+            select(UserAIConfig)
+            .where(UserAIConfig.user_id == auth.user.id)
+            .order_by(UserAIConfig.updated_at.desc())
+            .limit(1)
+        )
+        replacement = (await session.execute(replacement_stmt)).scalar_one_or_none()
+        if replacement is not None:
+            replacement.is_default = True
     await session.commit()
 
 

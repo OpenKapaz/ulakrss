@@ -25,29 +25,35 @@ from pydantic import (
 class AIConfigCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    name: str | None = Field(default=None, max_length=128)
     provider: str = Field(min_length=1, max_length=64)
     model_name: str = Field(min_length=1, max_length=128)
     base_url: HttpUrl | None = None
     api_key: SecretStr | None = None
+    is_default: bool = False
 
 
 class AIConfigUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    name: str | None = Field(default=None, max_length=128)
     provider: str | None = Field(default=None, min_length=1, max_length=64)
     model_name: str | None = Field(default=None, min_length=1, max_length=128)
     base_url: HttpUrl | None = None
     api_key: SecretStr | None = None
+    is_default: bool | None = None
 
 
 class AIConfigRead(BaseModel):
     """Public representation of a user's AI config — never exposes API keys."""
 
     id: UUID
+    name: str | None = None
     provider: str
     model_name: str
     base_url: str | None = None
     has_api_key: bool
+    is_default: bool = False
     created_at: datetime
     updated_at: datetime
 
