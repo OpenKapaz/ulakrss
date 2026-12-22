@@ -4,6 +4,20 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0-beta] - 2026-12-23
+
+### Added
+- **Multi-Agent BYOK Defaults (`0002_user_ai_config_default`):** Added optional `name` and `is_default` columns on `user_ai_configs` (dual-DB Alembic batch migration), auto-defaulting the first saved agent, enforcing a single default per user, promoting the next remaining agent on delete, and adding a **Default** badge + **Set Default** action in `SettingsView` (#54, #55).
+- **Hideable shadcn `Sidebar` & Sonner `Toast`:** Replaced the static sidebar and inline notice banner in `App.tsx` with a collapsible shadcn `Sidebar` (`Ctrl/Cmd+B`, mobile `Sheet`, persisted open state) and Sonner `Toaster` notifications across all actions including dashboard refresh and PDF archiving (#55, #56).
+- **Tools → OPML Import / Export:** Moved OPML 2.0 upload, XML import, and export into a dedicated `OpmlView` under a new **Tools** sidebar section below **System** (#55).
+- **Agentic Chat Overhaul:** Rebuilt `ChatView` with shadcn AI `Conversation`, `Message`, `PromptInput`, provider-grouped `ModelSelector`, **Scope** `Popover`, and right-side **Archives** `Drawer` rendering read-only transcripts with `InlineCitation` and `ScrollArea` (#57).
+- **Smart Dashboard `InlineCitation` Cards:** Guaranteed every digest section card references at least one valid source (prompt rule + inline UUID harvesting + token-overlap fallback) and rendered interactive `InlineCitation` hover-card carousels on every section card (#54, #56).
+
+### Changed
+- **Reader `ScrollArea`, `Combobox` & Cursor `Pagination`:** Switched Reader's article list, reading pane, and Tag Cloud list to shadcn `ScrollArea`, replaced Feed/Niche/Category `<select>` dropdowns with `Combobox`, and replaced **Load more** with cursor-stack shadcn `Pagination` (#56).
+- **Feeds `Sheet` & `Pagination`:** Moved **Add RSS / Atom Feed** into a right-side shadcn `Sheet` triggered by **Add Feed** and added search + shadcn `Pagination` for subscriptions and shared niche feeds (#56).
+- **Full `Combobox` Migration:** Replaced every remaining raw `<select>` element in `SettingsView`, `AdminView`, `DashboardsView`, and `ReaderView` (plus upgraded `FeedCombobox` to shadcn `Popover` + `Command` + `ScrollArea`) (#55, #56).
+
 ## [1.0.0-beta.4] - 2026-12-22
 
 ### Fixed

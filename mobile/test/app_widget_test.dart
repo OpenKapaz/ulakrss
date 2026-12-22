@@ -46,7 +46,7 @@ void main() {
         if (options.path.endsWith('/api/v1/health')) {
           return jsonResponse(<String, dynamic>{
             'status': 'ok',
-            'version': '1.0.0-beta.4',
+            'version': '1.1.0-beta',
             'database_dialect': 'sqlite',
           });
         }
@@ -124,7 +124,7 @@ void main() {
       // Transitions to Login screen with verified server URL & version.
       expect(find.text('Sign in to UlakRSS'), findsOneWidget);
       expect(find.text('https://rss.example.com'), findsOneWidget);
-      expect(find.text('v1.0.0-beta.4'), findsOneWidget);
+      expect(find.text('v1.1.0-beta'), findsOneWidget);
 
       // Sign in with a valid PAT.
       await tester.enterText(
