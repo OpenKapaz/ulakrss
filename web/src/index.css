@@ -10,6 +10,15 @@
   --typeset-flow: 1em;
 }
 
+.typeset-chat {
+  --typeset-font-body: var(--font-manrope);
+  --typeset-font-heading: var(--font-oxanium);
+  --typeset-font-mono: var(--font-jetbrains-mono);
+  --typeset-size: 14px;
+  --typeset-leading: 1.65;
+  --typeset-flow: 0.75em;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

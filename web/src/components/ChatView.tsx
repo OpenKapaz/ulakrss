@@ -25,6 +25,7 @@ import {
   type TagCount,
   type User,
 } from "@/api";
+import { ChatMarkdown } from "@/components/ai-elements/chat-markdown";
 import {
   Conversation,
   ConversationContent,
@@ -512,19 +513,18 @@ export function ChatView({
                     )}
                   </MessageAvatar>
                   <MessageContent from={msg.role}>
-                    <div className="whitespace-pre-wrap">
-                      {msg.content ||
-                        (streaming && idx === messages.length - 1 ? (
-                          <span className="inline-flex items-center gap-2 text-muted-foreground">
-                            <Loader2 className="size-3.5 animate-spin" />
-                            Thinking...
-                          </span>
-                        ) : msg.aborted ? (
-                          "(Generation stopped)"
-                        ) : (
-                          ""
-                        ))}
-                    </div>
+                    {msg.role === "user" ? (
+                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                    ) : msg.content ? (
+                      <ChatMarkdown content={msg.content} />
+                    ) : streaming && idx === messages.length - 1 ? (
+                      <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <Loader2 className="size-3.5 animate-spin" />
+                        Thinking...
+                      </span>
+                    ) : msg.aborted ? (
+                      <div className="text-muted-foreground">(Generation stopped)</div>
+                    ) : null}
 
                     {msg.role === "assistant" && (
                       <MessageActions>
@@ -841,7 +841,11 @@ export function ChatView({
                           )}
                         </MessageAvatar>
                         <MessageContent from={msg.role}>
-                          <div className="whitespace-pre-wrap">{msg.content}</div>
+                          {msg.role === "user" ? (
+                            <div className="whitespace-pre-wrap">{msg.content}</div>
+                          ) : (
+                            <ChatMarkdown content={msg.content} />
+                          )}
                           {msg.role === "assistant" && (
                             <MessageActions>
                               {renderCitationsPill(msg.sources)}
