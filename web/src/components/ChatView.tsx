@@ -2,17 +2,19 @@ import {
   Archive,
   ArrowLeft,
   Bot,
-  ExternalLink,
+  Check,
+  ChevronsUpDown,
+  Copy,
   Filter,
   Loader2,
   Lock,
-  Send,
   Sparkles,
-  Square,
+  Star,
   Trash2,
   User as UserIcon,
+  X,
 } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type AIConfig,
@@ -23,18 +25,64 @@ import {
   type TagCount,
   type User,
 } from "@/api";
+import {
+  Conversation,
+  ConversationContent,
+  ConversationEmptyState,
+  ConversationScrollButton,
+} from "@/components/ai-elements/conversation";
+import {
+  InlineCitation,
+  InlineCitationCard,
+  InlineCitationCardBody,
+  InlineCitationCardTrigger,
+  InlineCitationCarousel,
+  InlineCitationCarouselContent,
+  InlineCitationCarouselHeader,
+  InlineCitationCarouselIndex,
+  InlineCitationCarouselItem,
+  InlineCitationCarouselNext,
+  InlineCitationCarouselPrev,
+  InlineCitationSource,
+} from "@/components/ai-elements/inline-citation";
+import {
+  Message,
+  MessageAction,
+  MessageActions,
+  MessageAvatar,
+  MessageContent,
+} from "@/components/ai-elements/message";
+import {
+  ModelSelector,
+  ModelSelectorContent,
+  ModelSelectorEmpty,
+  ModelSelectorGroup,
+  ModelSelectorInput,
+  ModelSelectorItem,
+  ModelSelectorList,
+  ModelSelectorName,
+  ModelSelectorTrigger,
+} from "@/components/ai-elements/model-selector";
+import {
+  PromptInput,
+  PromptInputFooter,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  PromptInputTools,
+} from "@/components/ai-elements/prompt-input";
 import { FeedCombobox } from "@/components/FeedCombobox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { buildChatPayload, CHAT_TIMEFRAME_OPTIONS } from "@/chat";
 import { cn } from "@/lib/utils";
@@ -66,6 +114,10 @@ const STARTER_PROMPTS = [
   "What recurring themes appeared across my subscriptions recently?",
 ];
 
+function agentLabel(cfg: AIConfig): string {
+  return cfg.name ? cfg.name : `${cfg.provider} / ${cfg.model_name}`;
+}
+
 export function ChatView({
   onNotice,
   currentUser,
@@ -80,10 +132,11 @@ export function ChatView({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [availableTags, setAvailableTags] = useState<TagCount[]>([]);
   const [selectedAiConfigId, setSelectedAiConfigId] = useState<string>("");
-  const [showFilters, setShowFilters] = useState(false);
+  const [modelSelectorOpen, setModelSelectorOpen] = useState(false);
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>(initialSubs ?? []);
   const [aiConfigs, setAiConfigs] = useState<AIConfig[]>(initialConfigs ?? []);
-  const [showArchives, setShowArchives] = useState(false);
+  const [archivesOpen, setArchivesOpen] = useState(false);
   const [archives, setArchives] = useState<ArchivedChatSummary[]>([]);
   const [selectedArchive, setSelectedArchive] = useState<ArchivedChat | null>(null);
   const [loadingArchives, setLoadingArchives] = useState(false);
@@ -139,6 +192,26 @@ export function ChatView({
     };
   }, []);
 
+  const defaultConfig = useMemo(
+    () => aiConfigs.find((cfg) => cfg.is_default) ?? aiConfigs[0] ?? null,
+    [aiConfigs],
+  );
+  const activeConfig = useMemo(
+    () => aiConfigs.find((cfg) => cfg.id === selectedAiConfigId) ?? defaultConfig,
+    [aiConfigs, selectedAiConfigId, defaultConfig],
+  );
+
+  const groupedConfigs = useMemo(() => {
+    const groups = new Map<string, AIConfig[]>();
+    for (const cfg of aiConfigs) {
+      const key = cfg.provider.toUpperCase();
+      const existing = groups.get(key);
+      if (existing) existing.push(cfg);
+      else groups.set(key, [cfg]);
+    }
+    return Array.from(groups.entries());
+  }, [aiConfigs]);
+
   function toggleTag(tag: string) {
     setSelectedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
@@ -152,6 +225,15 @@ export function ChatView({
   function handleClear() {
     if (streaming) return;
     setMessages([]);
+  }
+
+  async function handleCopyMessage(content: string) {
+    try {
+      await navigator.clipboard.writeText(content);
+      onNotice("Copied message to clipboard.");
+    } catch {
+      onNotice("Failed to copy message.");
+    }
   }
 
   async function handleArchiveCurrentChat() {
@@ -291,289 +373,509 @@ export function ChatView({
     }
   }
 
-  function handleSend(e: FormEvent) {
-    e.preventDefault();
-    void submitPrompt(input);
+  function renderCitationsPill(sources?: ChatSource[]) {
+    if (!sources || sources.length === 0) return null;
+    return (
+      <InlineCitation>
+        <InlineCitationCard>
+          <InlineCitationCardTrigger sources={sources.map((s) => s.url)} />
+          <InlineCitationCardBody>
+            <InlineCitationCarousel>
+              {sources.length > 1 && (
+                <InlineCitationCarouselHeader>
+                  <InlineCitationCarouselIndex />
+                  <div className="flex items-center gap-0.5">
+                    <InlineCitationCarouselPrev />
+                    <InlineCitationCarouselNext />
+                  </div>
+                </InlineCitationCarouselHeader>
+              )}
+              <InlineCitationCarouselContent>
+                {sources.map((s) => (
+                  <InlineCitationCarouselItem key={s.entry_id}>
+                    <InlineCitationSource title={s.title} url={s.url} />
+                  </InlineCitationCarouselItem>
+                ))}
+              </InlineCitationCarouselContent>
+            </InlineCitationCarousel>
+          </InlineCitationCardBody>
+        </InlineCitationCard>
+      </InlineCitation>
+    );
   }
 
+  const activeScopeCount = selectedFeedIds.length + selectedTags.length;
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[270px_1fr]">
-      <Card className="h-fit">
-        <CardHeader className="space-y-2 pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-1.5 text-sm">
-              <Archive className="size-4" />
-              Archived Chats
-            </CardTitle>
-            <Badge variant="secondary" className="text-[10px]">
-              {archives.length}
-            </Badge>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant={!showArchives ? "default" : "outline"}
-            className="w-full justify-start"
-            onClick={() => {
-              setShowArchives(false);
-              setSelectedArchive(null);
-            }}
-          >
-            <Bot className="size-3.5" />
-            Live Ephemeral Chat
-          </Button>
-        </CardHeader>
-        <Separator />
-        <CardContent className="max-h-[460px] space-y-1.5 overflow-y-auto pt-3">
-          {loadingArchives && archives.length === 0 ? (
-            <div className="flex items-center justify-center py-6 text-xs text-muted-foreground">
-              <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-              Loading...
-            </div>
-          ) : archives.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              No archived chats yet. Click <strong>Archive Chat</strong> to save a read-only copy.
+    <>
+      <div className="flex h-[calc(100vh-7.5rem)] flex-col overflow-hidden rounded-xl border bg-card">
+        {/* Top bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold">Interactive News Agent Chat</h2>
+            <p className="truncate text-xs text-muted-foreground">
+              {selectedFeedIds.length === 0
+                ? "All subscribed feeds"
+                : `${selectedFeedIds.length} scoped feed(s)`}{" "}
+              · Last {timeframeDays}d
+              {selectedTags.length > 0 ? ` · ${selectedTags.length} tag(s)` : ""}
             </p>
-          ) : (
-            archives.map((arch) => {
-              const isSelected = showArchives && selectedArchive?.id === arch.id;
-              return (
-                <div
-                  key={arch.id}
-                  className={cn(
-                    "group flex items-center justify-between gap-1 rounded-md border px-2.5 py-2 text-xs transition-colors",
-                    isSelected
-                      ? "border-primary/40 bg-accent text-accent-foreground"
-                      : "border-transparent hover:bg-muted/60",
-                  )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setArchivesOpen(true);
+                void loadArchives();
+              }}
+            >
+              <Archive className="size-3.5" />
+              Archives
+              {archives.length > 0 && (
+                <Badge variant="secondary" className="ml-1 px-1.5 text-[10px]">
+                  {archives.length}
+                </Badge>
+              )}
+            </Button>
+
+            {messages.length > 0 && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleArchiveCurrentChat()}
+                  disabled={streaming || archiving}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowArchives(true);
-                      void handleOpenArchive(arch.id);
-                    }}
-                    className="min-w-0 flex-1 text-left cursor-pointer"
-                  >
-                    <p className="truncate font-medium">{arch.title}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {arch.message_count} msg ·{" "}
-                      {new Date(arch.created_at).toLocaleDateString()}
-                    </p>
-                  </button>
+                  {archiving ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Archive className="size-3.5" />
+                  )}
+                  Archive
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleClear}
+                  disabled={streaming}
+                  aria-label="Clear conversation"
+                >
+                  <Trash2 className="size-3.5" />
+                  Clear
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Conversation */}
+        <Conversation>
+          <ConversationContent className="min-h-full">
+            {messages.length === 0 ? (
+              <ConversationEmptyState
+                icon={<Bot className="size-5" />}
+                title="Ask anything about your feeds"
+                description={`Retrieves relevant RSS articles across ${
+                  selectedFeedIds.length === 0
+                    ? "all subscribed feeds"
+                    : `${selectedFeedIds.length} selected feed(s)`
+                } from the last ${timeframeDays} days with cited answers.`}
+              >
+                <div className="mt-3 flex max-w-xl flex-wrap justify-center gap-2">
+                  {STARTER_PROMPTS.map((starter) => (
+                    <Button
+                      key={starter}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-auto py-1.5 text-xs"
+                      onClick={() => void submitPrompt(starter)}
+                    >
+                      <Sparkles className="size-3" />
+                      {starter}
+                    </Button>
+                  ))}
+                </div>
+              </ConversationEmptyState>
+            ) : (
+              messages.map((msg, idx) => (
+                <Message key={idx} from={msg.role}>
+                  <MessageAvatar from={msg.role}>
+                    {msg.role === "user" ? (
+                      <UserIcon className="size-4" />
+                    ) : (
+                      <Bot className="size-4" />
+                    )}
+                  </MessageAvatar>
+                  <MessageContent from={msg.role}>
+                    <div className="whitespace-pre-wrap">
+                      {msg.content ||
+                        (streaming && idx === messages.length - 1 ? (
+                          <span className="inline-flex items-center gap-2 text-muted-foreground">
+                            <Loader2 className="size-3.5 animate-spin" />
+                            Thinking...
+                          </span>
+                        ) : msg.aborted ? (
+                          "(Generation stopped)"
+                        ) : (
+                          ""
+                        ))}
+                    </div>
+
+                    {msg.role === "assistant" && (
+                      <MessageActions>
+                        {msg.content && (
+                          <MessageAction
+                            tooltip="Copy message"
+                            onClick={() => void handleCopyMessage(msg.content)}
+                          >
+                            <Copy className="size-3.5" />
+                          </MessageAction>
+                        )}
+                        {renderCitationsPill(msg.sources)}
+                        {msg.modelUsed && (
+                          <Badge variant="outline" className="text-[10px]">
+                            {msg.modelUsed}
+                          </Badge>
+                        )}
+                        {msg.aborted && (
+                          <Badge variant="secondary" className="text-[10px]">
+                            Stopped
+                          </Badge>
+                        )}
+                      </MessageActions>
+                    )}
+                  </MessageContent>
+                </Message>
+              ))
+            )}
+          </ConversationContent>
+          <ConversationScrollButton />
+        </Conversation>
+
+        {/* Prompt Input Bar */}
+        <div className="border-t bg-muted/20 p-3 md:p-4">
+          <div className="mx-auto w-full max-w-4xl">
+            <PromptInput onSubmitPrompt={() => void submitPrompt(input)}>
+              <PromptInputTextarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onSubmitEnter={() => void submitPrompt(input)}
+                placeholder="Ask a question about your RSS feeds... (Shift+Enter for newline)"
+                disabled={streaming}
+              />
+              <PromptInputFooter>
+                <PromptInputTools>
+                  {/* Scope Popover */}
+                  <Popover open={scopeOpen} onOpenChange={setScopeOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={activeScopeCount > 0 ? "secondary" : "outline"}
+                        size="sm"
+                        className="h-8 gap-1.5 px-2.5 text-xs"
+                      >
+                        <Filter className="size-3.5" />
+                        Scope
+                        {activeScopeCount > 0 && (
+                          <Badge variant="default" className="px-1.5 py-0 text-[10px]">
+                            {activeScopeCount}
+                          </Badge>
+                        )}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" side="top" className="w-[340px] space-y-4 p-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold">Chat Context Scope</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-6"
+                          onClick={() => setScopeOpen(false)}
+                          aria-label="Close scope popover"
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-medium text-muted-foreground">Timeframe</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CHAT_TIMEFRAME_OPTIONS.map((days) => (
+                            <Button
+                              key={days}
+                              type="button"
+                              size="sm"
+                              variant={timeframeDays === days ? "default" : "outline"}
+                              className="h-7 px-2.5 text-xs"
+                              onClick={() => setTimeframeDays(days)}
+                            >
+                              {days}d
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {subscriptions.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[11px] font-medium text-muted-foreground">
+                              Feeds ({selectedFeedIds.length === 0 ? "All" : selectedFeedIds.length})
+                            </p>
+                            {selectedFeedIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFeedIds([])}
+                                className="text-[11px] text-primary hover:underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                          <FeedCombobox
+                            subscriptions={subscriptions}
+                            selectedFeedIds={selectedFeedIds}
+                            onChange={setSelectedFeedIds}
+                            placeholder="All subscribed feeds..."
+                          />
+                        </div>
+                      )}
+
+                      {availableTags.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[11px] font-medium text-muted-foreground">
+                              Tags ({selectedTags.length === 0 ? "All" : selectedTags.length})
+                            </p>
+                            {selectedTags.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTags([])}
+                                className="text-[11px] text-primary hover:underline cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          <ScrollArea className="max-h-32">
+                            <div className="flex flex-wrap gap-1.5 pr-2">
+                              {availableTags.map((item) => {
+                                const active = selectedTags.includes(item.tag);
+                                return (
+                                  <button
+                                    key={item.tag}
+                                    type="button"
+                                    onClick={() => toggleTag(item.tag)}
+                                    className={cn(
+                                      "rounded-md border px-2 py-0.5 text-[11px] transition-colors cursor-pointer",
+                                      active
+                                        ? "border-primary bg-primary text-primary-foreground"
+                                        : "bg-background text-muted-foreground hover:text-foreground",
+                                    )}
+                                  >
+                                    #{item.tag} ({item.count})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </ScrollArea>
+                        </div>
+                      )}
+                    </PopoverContent>
+                  </Popover>
+
+                  {/* Model Selector */}
+                  {currentUser?.ai_managed_by_admin ? (
+                    <Badge variant="secondary" className="h-8 px-2.5 text-xs font-normal">
+                      Managed AI: {currentUser.effective_ai_label ?? "Admin Default"}
+                    </Badge>
+                  ) : (
+                    aiConfigs.length > 0 && (
+                      <ModelSelector open={modelSelectorOpen} onOpenChange={setModelSelectorOpen}>
+                        <ModelSelectorTrigger>
+                          <Sparkles className="size-3.5 text-muted-foreground" />
+                          <span className="max-w-[180px] truncate">
+                            {activeConfig ? agentLabel(activeConfig) : "Select model"}
+                          </span>
+                          <ChevronsUpDown className="size-3 opacity-60" />
+                        </ModelSelectorTrigger>
+                        <ModelSelectorContent>
+                          <ModelSelectorInput />
+                          <ModelSelectorList>
+                            <ModelSelectorEmpty>No matching agents.</ModelSelectorEmpty>
+                            {groupedConfigs.map(([providerKey, cfgs]) => (
+                              <ModelSelectorGroup key={providerKey} heading={providerKey}>
+                                {cfgs.map((cfg) => {
+                                  const selected = activeConfig?.id === cfg.id;
+                                  return (
+                                    <ModelSelectorItem
+                                      key={cfg.id}
+                                      value={cfg.id}
+                                      keywords={[
+                                        cfg.name ?? "",
+                                        cfg.provider,
+                                        cfg.model_name,
+                                      ]}
+                                      onSelect={() => {
+                                        setSelectedAiConfigId(cfg.id);
+                                        setModelSelectorOpen(false);
+                                      }}
+                                      className="text-xs"
+                                    >
+                                      <Check
+                                        className={cn(
+                                          "size-3.5 shrink-0",
+                                          selected ? "opacity-100" : "opacity-0",
+                                        )}
+                                      />
+                                      <ModelSelectorName>
+                                        <span className="block truncate font-medium">
+                                          {agentLabel(cfg)}
+                                        </span>
+                                        {cfg.name && (
+                                          <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                                            {cfg.model_name}
+                                          </span>
+                                        )}
+                                      </ModelSelectorName>
+                                      {cfg.is_default && (
+                                        <Badge variant="outline" className="gap-0.5 text-[10px]">
+                                          <Star className="size-2.5" /> Default
+                                        </Badge>
+                                      )}
+                                    </ModelSelectorItem>
+                                  );
+                                })}
+                              </ModelSelectorGroup>
+                            ))}
+                          </ModelSelectorList>
+                        </ModelSelectorContent>
+                      </ModelSelector>
+                    )
+                  )}
+                </PromptInputTools>
+
+                <PromptInputSubmit
+                  status={streaming ? "streaming" : "ready"}
+                  onStop={handleStop}
+                  disabled={!input.trim()}
+                />
+              </PromptInputFooter>
+            </PromptInput>
+          </div>
+        </div>
+      </div>
+
+      {/* Archives Drawer */}
+      <Drawer direction="right" open={archivesOpen} onOpenChange={setArchivesOpen}>
+        <DrawerContent>
+          <DrawerHeader className="border-b">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {selectedArchive && (
                   <Button
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                    onClick={() => void handleDeleteArchive(arch.id)}
-                    aria-label={`Delete ${arch.title}`}
-                  >
-                    <Trash2 className="size-3 text-muted-foreground hover:text-destructive" />
-                  </Button>
-                </div>
-              );
-            })
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className="flex flex-col">
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between space-y-0">
-        <div>
-          <CardTitle>Interactive News Agent Chat</CardTitle>
-          <CardDescription>
-            Retrieves relevant subscribed RSS entries via full-text search and streams cited answers.
-          </CardDescription>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={showArchives ? "secondary" : "outline"}
-            size="sm"
-            onClick={() => {
-              const next = !showArchives;
-              setShowArchives(next);
-              if (next) void loadArchives();
-            }}
-          >
-            <Archive className="size-3.5" />
-            Archives
-            {archives.length > 0 && (
-              <Badge variant="secondary" className="ml-1 px-1.5 text-[10px]">
-                {archives.length}
-              </Badge>
-            )}
-          </Button>
-          {!showArchives && (
-            <>
-              <Button
-                type="button"
-                variant={
-                  showFilters || selectedFeedIds.length > 0 || selectedTags.length > 0
-                    ? "secondary"
-                    : "outline"
-                }
-                size="sm"
-                onClick={() => setShowFilters((v) => !v)}
-              >
-                <Filter className="size-3.5" />
-                Scope
-                {selectedFeedIds.length + selectedTags.length > 0 && (
-                  <Badge variant="default" className="ml-1 px-1.5 text-[10px]">
-                    {selectedFeedIds.length + selectedTags.length}
-                  </Badge>
-                )}
-              </Button>
-              {messages.length > 0 && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleArchiveCurrentChat()}
-                    disabled={streaming || archiving}
-                  >
-                    {archiving ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Archive className="size-3.5" />
-                    )}
-                    Archive Chat
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClear}
-                    disabled={streaming}
-                    aria-label="Clear conversation"
-                  >
-                    <Trash2 className="size-3.5" />
-                    Clear
-                  </Button>
-                </>
-              )}
-            </>
-          )}
-        </div>
-      </CardHeader>
-
-      {showArchives ? (
-        <>
-          <Separator />
-          <CardContent className="min-h-[420px] space-y-4 pt-6">
-            {selectedArchive ? (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
+                    className="size-7"
                     onClick={() => setSelectedArchive(null)}
+                    aria-label="Back to archives list"
                   >
-                    <ArrowLeft className="size-3.5" />
-                    Back to Archives
+                    <ArrowLeft className="size-4" />
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="border-destructive/40 text-destructive hover:bg-destructive/10"
-                    onClick={() => void handleDeleteArchive(selectedArchive.id)}
-                  >
-                    <Trash2 className="size-3.5" />
-                    Delete Archive
-                  </Button>
+                )}
+                <div>
+                  <DrawerTitle className="flex items-center gap-1.5">
+                    <Archive className="size-4" />
+                    {selectedArchive ? selectedArchive.title : "Archived Chats"}
+                  </DrawerTitle>
+                  <DrawerDescription>
+                    {selectedArchive
+                      ? `Read-only snapshot from ${new Date(selectedArchive.created_at).toLocaleString()}`
+                      : `${archives.length} saved read-only conversation(s)`}
+                  </DrawerDescription>
                 </div>
+              </div>
+              <DrawerClose asChild>
+                <Button type="button" size="icon" variant="ghost" className="size-7">
+                  <X className="size-4" />
+                </Button>
+              </DrawerClose>
+            </div>
+          </DrawerHeader>
 
-                <div className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                  <Lock className="size-3.5 shrink-0" />
-                  <span>
-                    Read-only archive from{" "}
-                    {new Date(selectedArchive.created_at).toLocaleString()} — archived chats
-                    cannot be resumed as a new conversation.
-                  </span>
-                </div>
-
-                <div className="space-y-3">
-                  {selectedArchive.messages.map((msg, idx) => (
-                    <div
-                      key={idx}
-                      className={cn(
-                        "rounded-lg border p-3.5 text-sm",
-                        msg.role === "user"
-                          ? "ml-auto max-w-[85%] bg-primary/10"
-                          : "mr-auto max-w-[92%] bg-muted/40",
-                      )}
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="space-y-3 p-4">
+              {selectedArchive ? (
+                <>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <Lock className="size-3.5 shrink-0" />
+                      Read-only archive — cannot be resumed.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => void handleDeleteArchive(selectedArchive.id)}
                     >
-                      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                        {msg.role === "user" ? (
-                          <UserIcon className="size-3.5" />
-                        ) : (
-                          <Bot className="size-3.5" />
-                        )}
-                        <span>{msg.role === "user" ? "You" : "UlakRSS Agent"}</span>
-                        {msg.model_used && (
-                          <Badge variant="outline" className="ml-1 text-[10px]">
-                            {msg.model_used}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
-                      {msg.sources && msg.sources.length > 0 && (
-                        <div className="mt-3 space-y-1.5 border-t pt-2.5">
-                          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Cited Articles ({msg.sources.length})
-                          </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {msg.sources.map((s) =>
-                              s.url ? (
-                                <Button
-                                  key={s.entry_id}
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-7 text-xs"
-                                  asChild
-                                >
-                                  <a href={s.url} target="_blank" rel="noopener noreferrer">
-                                    {s.title}
-                                    <ExternalLink className="size-3" />
-                                  </a>
-                                </Button>
-                              ) : (
-                                <Badge key={s.entry_id} variant="secondary">
-                                  {s.title}
+                      <Trash2 className="size-3.5" />
+                      Delete
+                    </Button>
+                  </div>
+                  <Separator />
+                  <div className="space-y-4">
+                    {selectedArchive.messages.map((msg, idx) => (
+                      <Message key={idx} from={msg.role}>
+                        <MessageAvatar from={msg.role}>
+                          {msg.role === "user" ? (
+                            <UserIcon className="size-3.5" />
+                          ) : (
+                            <Bot className="size-3.5" />
+                          )}
+                        </MessageAvatar>
+                        <MessageContent from={msg.role}>
+                          <div className="whitespace-pre-wrap">{msg.content}</div>
+                          {msg.role === "assistant" && (
+                            <MessageActions>
+                              {renderCitationsPill(msg.sources)}
+                              {msg.model_used && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {msg.model_used}
                                 </Badge>
-                              ),
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                              )}
+                            </MessageActions>
+                          )}
+                        </MessageContent>
+                      </Message>
+                    ))}
+                  </div>
+                </>
+              ) : loadingArchives && archives.length === 0 ? (
+                <div className="flex items-center justify-center py-12 text-xs text-muted-foreground">
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  Loading archived chats...
                 </div>
-              </div>
-            ) : loadingArchives ? (
-              <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-                <Loader2 className="mr-2 size-4 animate-spin" />
-                Loading archived chats...
-              </div>
-            ) : archives.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-                <Archive className="mb-3 size-8" />
-                <p className="text-sm font-medium text-foreground">No archived chats yet</p>
-                <p className="mt-1 max-w-md text-xs">
-                  Chats are ephemeral by default and disappear when cleared or refreshed. Click{" "}
-                  <strong>Archive Chat</strong> during a session to save a read-only copy here.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {archives.map((arch) => (
+              ) : archives.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+                  <Archive className="mb-3 size-8" />
+                  <p className="text-sm font-medium text-foreground">No archived chats yet</p>
+                  <p className="mt-1 max-w-xs text-xs">
+                    Click <strong>Archive</strong> during a live session to save a read-only copy
+                    here.
+                  </p>
+                </div>
+              ) : (
+                archives.map((arch) => (
                   <div
                     key={arch.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border p-3 hover:bg-muted/30"
+                    className="group flex items-center justify-between gap-2 rounded-lg border p-3 transition-colors hover:bg-muted/40"
                   >
                     <button
                       type="button"
@@ -597,260 +899,12 @@ export function ChatView({
                       <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
                     </Button>
                   </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </>
-      ) : (
-        <>
-
-      {showFilters && (
-        <>
-          <Separator />
-          <div className="space-y-3 bg-muted/20 px-6 py-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-medium text-muted-foreground">Timeframe:</span>
-                {CHAT_TIMEFRAME_OPTIONS.map((days) => (
-                  <Button
-                    key={days}
-                    type="button"
-                    size="sm"
-                    variant={timeframeDays === days ? "default" : "outline"}
-                    className="h-7 px-2.5 text-xs"
-                    onClick={() => setTimeframeDays(days)}
-                  >
-                    {days}d
-                  </Button>
-                ))}
-              </div>
-
-              {currentUser?.ai_managed_by_admin ? (
-                <Badge variant="secondary">
-                  Managed AI: {currentUser.effective_ai_label ?? "Admin Default"}
-                </Badge>
-              ) : (
-                aiConfigs.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="chat-model-select"
-                      className="font-medium text-muted-foreground"
-                    >
-                      Model:
-                    </label>
-                    <select
-                      id="chat-model-select"
-                      value={selectedAiConfigId}
-                      onChange={(e) => setSelectedAiConfigId(e.target.value)}
-                      className="h-7 rounded-md border bg-background px-2 text-xs"
-                    >
-                      <option value="">
-                        Default ({aiConfigs[0]?.provider}/{aiConfigs[0]?.model_name})
-                      </option>
-                      {aiConfigs.map((cfg) => (
-                        <option key={cfg.id} value={cfg.id}>
-                          {cfg.provider} / {cfg.model_name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )
+                ))
               )}
             </div>
-
-            {availableTags.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-muted-foreground">
-                    Filter Tags (
-                    {selectedTags.length === 0 ? "All topics" : `${selectedTags.length} selected`}):
-                  </span>
-                  {selectedTags.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedTags([])}
-                      className="text-xs text-primary hover:underline cursor-pointer"
-                    >
-                      Clear tags
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {availableTags.map((item) => {
-                    const active = selectedTags.includes(item.tag);
-                    return (
-                      <button
-                        key={item.tag}
-                        type="button"
-                        onClick={() => toggleTag(item.tag)}
-                        className={cn(
-                          "rounded-md border px-2 py-0.5 text-xs transition-colors cursor-pointer",
-                          active
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "bg-background text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        #{item.tag} ({item.count})
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {subscriptions.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-muted-foreground">
-                    Filter Feeds ({selectedFeedIds.length === 0 ? "All subscribed" : `${selectedFeedIds.length} selected`}):
-                  </span>
-                  {selectedFeedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFeedIds([])}
-                      className="text-xs text-primary hover:underline cursor-pointer"
-                    >
-                      Reset to all feeds
-                    </button>
-                  )}
-                </div>
-                <FeedCombobox
-                  subscriptions={subscriptions}
-                  selectedFeedIds={selectedFeedIds}
-                  onChange={setSelectedFeedIds}
-                  placeholder="All subscribed feeds (or select specific feeds)..."
-                />
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      <Separator />
-      <CardContent className="min-h-[420px] space-y-4 pt-6">
-        {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-            <Bot className="mb-3 size-8" />
-            <p className="text-sm font-medium text-foreground">Ask anything about your feeds</p>
-            <p className="mt-1 max-w-md text-xs">
-              Searching across{" "}
-              {selectedFeedIds.length === 0
-                ? "all subscribed feeds"
-                : `${selectedFeedIds.length} selected feed(s)`}{" "}
-              from the last {timeframeDays} days.
-            </p>
-            <div className="mt-5 flex max-w-xl flex-wrap justify-center gap-2">
-              {STARTER_PROMPTS.map((starter) => (
-                <Button
-                  key={starter}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-auto py-1.5 text-xs"
-                  onClick={() => void submitPrompt(starter)}
-                >
-                  <Sparkles className="size-3" />
-                  {starter}
-                </Button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          messages.map((msg, idx) => (
-            <div
-              key={idx}
-              className={cn(
-                "space-y-3 rounded-lg border p-3.5 text-sm",
-                msg.role === "user" ? "bg-muted/40" : "bg-card",
-              )}
-            >
-              <div className="flex gap-3">
-                <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border bg-background">
-                  {msg.role === "user" ? (
-                    <UserIcon className="size-4" />
-                  ) : (
-                    <Bot className="size-4" />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="whitespace-pre-wrap leading-relaxed">
-                    {msg.content ||
-                      (streaming && idx === messages.length - 1
-                        ? "Thinking..."
-                        : msg.aborted
-                          ? "(Generation stopped)"
-                          : "")}
-                  </div>
-                  {(msg.modelUsed || msg.aborted) && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {msg.modelUsed && (
-                        <Badge variant="secondary" className="text-[10px]">
-                          {msg.modelUsed}
-                        </Badge>
-                      )}
-                      {msg.aborted && (
-                        <Badge variant="outline" className="text-[10px]">
-                          Stopped
-                        </Badge>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {msg.role === "assistant" && msg.sources && msg.sources.length > 0 && (
-                <div className="rounded-md border bg-muted/30 p-2.5">
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Retrieved Context Articles ({msg.sources.length})
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {msg.sources.map((s) =>
-                      s.url ? (
-                        <Button key={s.entry_id} variant="outline" size="sm" className="h-7 text-xs" asChild>
-                          <a href={s.url} target="_blank" rel="noopener noreferrer">
-                            {s.title}
-                            <ExternalLink className="size-3" />
-                          </a>
-                        </Button>
-                      ) : (
-                        <Badge key={s.entry_id} variant="secondary">
-                          {s.title}
-                        </Badge>
-                      ),
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </CardContent>
-      <Separator />
-      <CardFooter className="pt-4">
-        <form onSubmit={handleSend} className="flex w-full gap-2">
-          <Input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask a question across your subscribed RSS feeds..."
-            disabled={streaming}
-          />
-          {streaming ? (
-            <Button type="button" variant="destructive" onClick={handleStop}>
-              <Square className="size-3.5" />
-              Stop
-            </Button>
-          ) : (
-            <Button type="submit" disabled={!input.trim()}>
-              <Send className="size-4" />
-              Send
-            </Button>
-          )}
-        </form>
-      </CardFooter>
-        </>
-      )}
-    </Card>
-    </div>
+          </ScrollArea>
+        </DrawerContent>
+      </Drawer>
+    </>
   );
 }
