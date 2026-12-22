@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import 'package:ulakrss/core/network/api_client.dart';
+
 /// A single parsed Server-Sent Events (SSE) frame.
 class SseEvent {
   const SseEvent({
@@ -86,7 +88,9 @@ Stream<SseEvent> parseSseByteStream(Stream<List<int>> byteStream) async* {
 
   var pendingCarriageReturn = false;
 
-  await for (final chunk in utf8.decoder.bind(byteStream)) {
+  await for (final chunk in const Utf8Decoder(
+    allowMalformed: true,
+  ).bind(byteStream)) {
     for (var i = 0; i < chunk.length; i++) {
       final char = chunk[i];
       if (pendingCarriageReturn) {
@@ -142,55 +146,68 @@ class SseClient {
     Map<String, dynamic>? queryParameters,
     CancelToken? cancelToken,
   }) async* {
-    final response = await _dio.get<ResponseBody>(
-      path,
-      queryParameters: queryParameters,
-      cancelToken: cancelToken,
-      options: Options(
-        responseType: ResponseType.stream,
-        receiveTimeout: const Duration(minutes: 5),
-        headers: const <String, String>{
-          'Accept': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-        },
-      ),
-    );
+    try {
+      final response = await _dio.get<dynamic>(
+        path,
+        queryParameters: queryParameters,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(minutes: 5),
+          headers: const <String, String>{
+            'Accept': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Accept-Encoding': 'identity',
+          },
+        ),
+      );
 
-    final body = response.data;
-    if (body == null) {
-      return;
+      final body = response.data;
+      if (body is! ResponseBody) {
+        return;
+      }
+
+      final byteStream = body.stream.map<List<int>>((Uint8List chunk) => chunk);
+      yield* parseSseByteStream(byteStream);
+    } on DioException catch (err) {
+      if (CancelToken.isCancel(err)) return;
+      throw await ApiException.fromDioExceptionAsync(err);
     }
-
-    final byteStream = body.stream.map<List<int>>((Uint8List chunk) => chunk);
-    yield* parseSseByteStream(byteStream);
   }
 
-  /// Opens a `POST` SSE stream (for Agent Chat in Milestone 3).
+  /// Opens a `POST` SSE stream (for Agent Chat).
   Stream<SseEvent> postStream(
     String path, {
     Object? data,
     CancelToken? cancelToken,
   }) async* {
-    final response = await _dio.post<ResponseBody>(
-      path,
-      data: data,
-      cancelToken: cancelToken,
-      options: Options(
-        responseType: ResponseType.stream,
-        receiveTimeout: const Duration(minutes: 5),
-        headers: const <String, String>{
-          'Accept': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-        },
-      ),
-    );
+    try {
+      final response = await _dio.post<dynamic>(
+        path,
+        data: data,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(minutes: 5),
+          headers: const <String, String>{
+            'Accept': 'text/event-stream',
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-cache',
+            'Accept-Encoding': 'identity',
+          },
+        ),
+      );
 
-    final body = response.data;
-    if (body == null) {
-      return;
+      final body = response.data;
+      if (body is! ResponseBody) {
+        return;
+      }
+
+      final byteStream = body.stream.map<List<int>>((Uint8List chunk) => chunk);
+      yield* parseSseByteStream(byteStream);
+    } on DioException catch (err) {
+      if (CancelToken.isCancel(err)) return;
+      throw await ApiException.fromDioExceptionAsync(err);
     }
-
-    final byteStream = body.stream.map<List<int>>((Uint8List chunk) => chunk);
-    yield* parseSseByteStream(byteStream);
   }
 }

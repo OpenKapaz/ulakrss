@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'package:ulakrss/core/config/app_constants.dart';
@@ -61,6 +63,44 @@ class ApiException implements Exception {
           statusCode: statusCode,
           isNetworkError: true,
         );
+    }
+  }
+
+  static Future<ApiException> fromDioExceptionAsync(DioException error) async {
+    final response = error.response;
+    final data = response?.data;
+    if (data is ResponseBody) {
+      final detail = await _extractDetailFromStream(data);
+      if (detail != null && detail.isNotEmpty) {
+        return ApiException(detail, statusCode: response?.statusCode);
+      }
+    }
+    return ApiException.fromDioException(error);
+  }
+
+  static Future<String?> _extractDetailFromStream(ResponseBody body) async {
+    const maxBytes = 16 * 1024;
+    final bytes = <int>[];
+    try {
+      await for (final chunk in body.stream.timeout(
+        const Duration(seconds: 3),
+      )) {
+        final remaining = maxBytes - bytes.length;
+        if (remaining <= 0) break;
+        if (chunk.length <= remaining) {
+          bytes.addAll(chunk);
+        } else {
+          bytes.addAll(chunk.sublist(0, remaining));
+          break;
+        }
+      }
+      if (bytes.isEmpty) return null;
+      final text = utf8.decode(bytes, allowMalformed: true).trim();
+      if (text.isEmpty) return null;
+      final decoded = jsonDecode(text);
+      return _extractDetail(decoded);
+    } on Object {
+      return null;
     }
   }
 

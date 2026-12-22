@@ -21,15 +21,37 @@ class ChatRepository {
     String? aiConfigId,
     CancelToken? cancelToken,
   }) async* {
-    final trimmedHistory = history.length > 20
-        ? history.sublist(history.length - 20)
-        : history;
+    final sanitizedHistory = <ChatBubbleMessage>[];
+    for (final msg in history) {
+      if (msg.isError || msg.content.trim().isEmpty) continue;
+      if (sanitizedHistory.isNotEmpty && sanitizedHistory.last.role == msg.role) {
+        if (msg.isUser) {
+          // Avoid consecutive user turns that strict llama.cpp/OpenAI templates reject.
+          sanitizedHistory.removeLast();
+        } else {
+          continue;
+        }
+      }
+      sanitizedHistory.add(msg);
+    }
+    if (sanitizedHistory.isNotEmpty && sanitizedHistory.last.isUser) {
+      sanitizedHistory.removeLast();
+    }
+    final trimmedHistory = sanitizedHistory.length > 20
+        ? sanitizedHistory.sublist(sanitizedHistory.length - 20)
+        : sanitizedHistory;
 
     final payload = <String, dynamic>{
       'message': message.trim(),
       'history': trimmedHistory
-          .where((m) => m.content.trim().isNotEmpty)
-          .map((m) => m.toHistoryJson())
+          .map(
+            (m) => <String, dynamic>{
+              'role': m.role,
+              'content': m.content.length > 8000
+                  ? m.content.substring(0, 8000)
+                  : m.content,
+            },
+          )
           .toList(growable: false),
       if (feedIds.isNotEmpty) 'feed_ids': feedIds,
       if (tags.isNotEmpty) 'tags': tags,
@@ -75,9 +97,14 @@ class ChatRepository {
             );
         }
       }
+    } on ApiException {
+      rethrow;
     } on DioException catch (err) {
       if (CancelToken.isCancel(err)) return;
-      throw ApiException.fromDioException(err);
+      throw await ApiException.fromDioExceptionAsync(err);
+    } on Object catch (err) {
+      if (cancelToken?.isCancelled == true) return;
+      throw ApiException('Chat stream interrupted: $err');
     }
   }
 

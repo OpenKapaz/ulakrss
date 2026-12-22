@@ -5,11 +5,15 @@ import 'package:ulakrss/core/network/api_client.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
 import 'package:ulakrss/features/chat/data/chat_repository.dart';
 import 'package:ulakrss/features/chat/models/chat_models.dart';
+import 'package:ulakrss/features/settings/data/settings_repository.dart';
+import 'package:ulakrss/features/settings/models/settings_models.dart';
 
 class ChatState {
   const ChatState({
     this.messages = const <ChatBubbleMessage>[],
     this.archives = const <ArchivedChatSummary>[],
+    this.availableAiConfigs = const <AiConfigItem>[],
+    this.selectedAiConfigId,
     this.timeframeDays = 14,
     this.scopedFeedIds = const <String>[],
     this.scopedTags = const <String>[],
@@ -22,6 +26,8 @@ class ChatState {
 
   final List<ChatBubbleMessage> messages;
   final List<ArchivedChatSummary> archives;
+  final List<AiConfigItem> availableAiConfigs;
+  final String? selectedAiConfigId;
   final int timeframeDays;
   final List<String> scopedFeedIds;
   final List<String> scopedTags;
@@ -31,11 +37,22 @@ class ChatState {
   final String? errorMessage;
   final String? noticeMessage;
 
+  AiConfigItem? get selectedAiConfig {
+    final id = selectedAiConfigId;
+    if (id == null || id.isEmpty) return null;
+    for (final cfg in availableAiConfigs) {
+      if (cfg.id == id) return cfg;
+    }
+    return null;
+  }
+
   static const Object _unset = Object();
 
   ChatState copyWith({
     List<ChatBubbleMessage>? messages,
     List<ArchivedChatSummary>? archives,
+    List<AiConfigItem>? availableAiConfigs,
+    Object? selectedAiConfigId = _unset,
     int? timeframeDays,
     List<String>? scopedFeedIds,
     List<String>? scopedTags,
@@ -48,6 +65,10 @@ class ChatState {
     return ChatState(
       messages: messages ?? this.messages,
       archives: archives ?? this.archives,
+      availableAiConfigs: availableAiConfigs ?? this.availableAiConfigs,
+      selectedAiConfigId: identical(selectedAiConfigId, _unset)
+          ? this.selectedAiConfigId
+          : selectedAiConfigId as String?,
       timeframeDays: timeframeDays ?? this.timeframeDays,
       scopedFeedIds: scopedFeedIds ?? this.scopedFeedIds,
       scopedTags: scopedTags ?? this.scopedTags,
@@ -80,15 +101,49 @@ class ChatController extends Notifier<ChatState> {
     return const ChatState();
   }
 
+  Future<void> loadAiConfigs() async {
+    final user = ref.read(authControllerProvider).user;
+    if (user?.aiManagedByAdmin == true) {
+      if (state.availableAiConfigs.isNotEmpty ||
+          state.selectedAiConfigId != null) {
+        state = state.copyWith(
+          availableAiConfigs: const <AiConfigItem>[],
+          selectedAiConfigId: null,
+        );
+      }
+      return;
+    }
+
+    try {
+      final list = await ref.read(settingsRepositoryProvider).listAiConfigs();
+      if (!ref.mounted) return;
+      final selectedStillValid =
+          state.selectedAiConfigId == null ||
+          list.any((cfg) => cfg.id == state.selectedAiConfigId);
+      state = state.copyWith(
+        availableAiConfigs: list,
+        selectedAiConfigId: selectedStillValid
+            ? state.selectedAiConfigId
+            : null,
+      );
+    } on ApiException {
+      // AI config list is optional in scope controls.
+    }
+  }
+
   void setScope({
     required int timeframeDays,
     required List<String> feedIds,
     required List<String> tags,
+    String? aiConfigId,
   }) {
     state = state.copyWith(
       timeframeDays: timeframeDays.clamp(1, 90),
       scopedFeedIds: feedIds,
       scopedTags: tags,
+      selectedAiConfigId: (aiConfigId != null && aiConfigId.isNotEmpty)
+          ? aiConfigId
+          : null,
     );
   }
 
@@ -117,9 +172,11 @@ class ChatController extends Notifier<ChatState> {
     final text = rawMessage.trim();
     if (text.isEmpty || state.isStreaming) return;
 
-    final history = List<ChatBubbleMessage>.from(state.messages);
+    final history = state.messages
+        .where((m) => !m.isError && m.content.trim().isNotEmpty)
+        .toList(growable: false);
     final nextMessages = <ChatBubbleMessage>[
-      ...history,
+      ...state.messages,
       ChatBubbleMessage(role: 'user', content: text),
       const ChatBubbleMessage(
         role: 'assistant',
@@ -137,6 +194,35 @@ class ChatController extends Notifier<ChatState> {
       errorMessage: null,
     );
 
+    void applyStreamError(String message) {
+      if (!ref.mounted) return;
+      final current = List<ChatBubbleMessage>.from(state.messages);
+      if (current.isNotEmpty && !current.last.isUser) {
+        final last = current.last;
+        current[current.length - 1] = last.copyWith(
+          content: last.content.isEmpty
+              ? message
+              : '${last.content}\n\n[Error: $message]',
+          isStreaming: false,
+          isError: true,
+        );
+      } else {
+        current.add(
+          ChatBubbleMessage(
+            role: 'assistant',
+            content: message,
+            isStreaming: false,
+            isError: true,
+          ),
+        );
+      }
+      state = state.copyWith(
+        messages: current,
+        isStreaming: false,
+        errorMessage: message,
+      );
+    }
+
     try {
       final stream = ref.read(chatRepositoryProvider).streamChat(
         message: text,
@@ -144,6 +230,7 @@ class ChatController extends Notifier<ChatState> {
         feedIds: state.scopedFeedIds,
         tags: state.scopedTags,
         timeframeDays: state.timeframeDays,
+        aiConfigId: state.selectedAiConfigId,
         cancelToken: cancelToken,
       );
 
@@ -169,21 +256,22 @@ class ChatController extends Notifier<ChatState> {
             );
             state = state.copyWith(messages: current, isStreaming: false);
           case ChatErrorUpdate(:final message):
-            current[current.length - 1] = last.copyWith(
-              content: last.content.isEmpty
-                  ? 'Error: $message'
-                  : '${last.content}\n\n[Error: $message]',
-              isStreaming: false,
-            );
-            state = state.copyWith(
-              messages: current,
-              isStreaming: false,
-              errorMessage: message,
-            );
+            applyStreamError(message);
         }
       }
-
-      if (ref.mounted && !cancelToken.isCancelled && state.isStreaming) {
+    } on ApiException catch (err) {
+      if (!cancelToken.isCancelled) {
+        applyStreamError(err.message);
+      }
+    } on Object catch (err) {
+      if (!cancelToken.isCancelled) {
+        applyStreamError('Chat failed unexpectedly: $err');
+      }
+    } finally {
+      if (identical(_streamCancelToken, cancelToken)) {
+        _streamCancelToken = null;
+      }
+      if (ref.mounted && state.isStreaming) {
         final current = List<ChatBubbleMessage>.from(state.messages);
         if (current.isNotEmpty && current.last.isStreaming) {
           current[current.length - 1] = current.last.copyWith(
@@ -191,25 +279,6 @@ class ChatController extends Notifier<ChatState> {
           );
         }
         state = state.copyWith(messages: current, isStreaming: false);
-      }
-    } on ApiException catch (err) {
-      if (!ref.mounted) return;
-      final current = List<ChatBubbleMessage>.from(state.messages);
-      if (current.isNotEmpty &&
-          !current.last.isUser &&
-          current.last.content.isEmpty) {
-        current.removeLast();
-      } else if (current.isNotEmpty && current.last.isStreaming) {
-        current[current.length - 1] = current.last.copyWith(isStreaming: false);
-      }
-      state = state.copyWith(
-        messages: current,
-        isStreaming: false,
-        errorMessage: err.message,
-      );
-    } finally {
-      if (identical(_streamCancelToken, cancelToken)) {
-        _streamCancelToken = null;
       }
     }
   }
@@ -231,7 +300,7 @@ class ChatController extends Notifier<ChatState> {
 
   Future<bool> archiveCurrentChat({String? title}) async {
     final savable = state.messages
-        .where((m) => m.content.trim().isNotEmpty)
+        .where((m) => !m.isError && m.content.trim().isNotEmpty)
         .toList(growable: false);
     if (savable.isEmpty || state.isStreaming) return false;
 

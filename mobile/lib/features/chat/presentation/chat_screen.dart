@@ -55,17 +55,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Future<void> _openScopeSheet(ChatState state) async {
+    await ref.read(chatControllerProvider.notifier).loadAiConfigs();
+    if (!mounted) return;
+    final latestState = ref.read(chatControllerProvider);
     final result = await showModalBottomSheet<_ChatScopeSelection>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ChatScopeSheet(state: state),
+      builder: (_) => _ChatScopeSheet(state: latestState),
     );
     if (result != null) {
       ref.read(chatControllerProvider.notifier).setScope(
         timeframeDays: result.timeframeDays,
         feedIds: result.feedIds,
         tags: result.tags,
+        aiConfigId: result.aiConfigId,
       );
     }
   }
@@ -132,7 +136,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             onPressed: () => _openScopeSheet(state),
             icon: Badge(
               isLabelVisible:
-                  state.scopedFeedIds.isNotEmpty || state.scopedTags.isNotEmpty,
+                  state.scopedFeedIds.isNotEmpty ||
+                  state.scopedTags.isNotEmpty ||
+                  state.selectedAiConfig != null,
               backgroundColor: colorScheme.secondary,
               child: const Icon(Icons.tune_rounded),
             ),
@@ -178,6 +184,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: Row(
                 children: <Widget>[
                   _ScopeBadge(label: '${state.timeframeDays}d window'),
+                  if (state.selectedAiConfig != null) ...<Widget>[
+                    const SizedBox(width: 6),
+                    _ScopeBadge(
+                      label:
+                          '${state.selectedAiConfig!.provider}/${state.selectedAiConfig!.modelName}',
+                      highlighted: true,
+                    ),
+                  ],
                   if (state.scopedFeedIds.isNotEmpty) ...<Widget>[
                     const SizedBox(width: 6),
                     _ScopeBadge(
@@ -322,8 +336,18 @@ class _ChatBubble extends StatelessWidget {
           maxWidth: MediaQuery.sizeOf(context).width * 0.86,
         ),
         child: Card(
-          color: message.isUser
+          color: message.isError
+              ? colorScheme.errorContainer.withValues(alpha: 0.45)
+              : message.isUser
               ? colorScheme.secondary.withValues(alpha: 0.14)
+              : null,
+          shape: message.isError
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: colorScheme.error.withValues(alpha: 0.45),
+                  ),
+                )
               : null,
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -331,16 +355,43 @@ class _ChatBubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 if (message.content.isEmpty && message.isStreaming)
-                  const Row(
+                  Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      SizedBox(
+                      const SizedBox(
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                      SizedBox(width: 8),
-                      Text('Searching feeds…'),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          message.sources.isNotEmpty
+                              ? 'Waiting for model… (${message.sources.length} sources)'
+                              : 'Searching feeds…',
+                        ),
+                      ),
+                    ],
+                  )
+                else if (message.isError)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 16,
+                        color: colorScheme.error,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SelectableText(
+                          message.content,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurface,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
                     ],
                   )
                 else
@@ -362,7 +413,7 @@ class _ChatBubble extends StatelessWidget {
                               color: colorScheme.secondary,
                             ),
                             label: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 220),
+                              constraints: const BoxConstraints(maxWidth: 280),
                               child: Text(
                                 src.title,
                                 maxLines: 1,
@@ -429,11 +480,13 @@ class _ChatScopeSelection {
     required this.timeframeDays,
     required this.feedIds,
     required this.tags,
+    this.aiConfigId,
   });
 
   final int timeframeDays;
   final List<String> feedIds;
   final List<String> tags;
+  final String? aiConfigId;
 }
 
 class _ChatScopeSheet extends ConsumerStatefulWidget {
@@ -448,6 +501,7 @@ class _ChatScopeSheet extends ConsumerStatefulWidget {
 class _ChatScopeSheetState extends ConsumerState<_ChatScopeSheet> {
   late int _timeframeDays;
   late Set<String> _feedIds;
+  String? _aiConfigId;
   late final TextEditingController _tagsController;
 
   @override
@@ -455,6 +509,7 @@ class _ChatScopeSheetState extends ConsumerState<_ChatScopeSheet> {
     super.initState();
     _timeframeDays = widget.state.timeframeDays;
     _feedIds = Set<String>.from(widget.state.scopedFeedIds);
+    _aiConfigId = widget.state.selectedAiConfigId;
     _tagsController = TextEditingController(
       text: widget.state.scopedTags.join(', '),
     );
@@ -469,7 +524,9 @@ class _ChatScopeSheetState extends ConsumerState<_ChatScopeSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final subs = ref.watch(readerControllerProvider).subscriptions;
+    final aiConfigs = widget.state.availableAiConfigs;
 
     return SafeArea(
       child: ConstrainedBox(
@@ -504,12 +561,66 @@ class _ChatScopeSheetState extends ConsumerState<_ChatScopeSheet> {
                         label: Text('${days}d'),
                         selected: _timeframeDays == days,
                         showCheckmark: false,
+                        selectedColor: colorScheme.secondary.withValues(
+                          alpha: 0.14,
+                        ),
+                        side: BorderSide(
+                          color: _timeframeDays == days
+                              ? colorScheme.secondary
+                              : colorScheme.outline,
+                        ),
                         onSelected: (_) =>
                             setState(() => _timeframeDays = days),
                       ),
                     )
                     .toList(growable: false),
               ),
+              if (aiConfigs.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 14),
+                Text('AI Provider', style: theme.textTheme.labelLarge),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      ChoiceChip(
+                        key: const Key('chat_provider_default_chip'),
+                        label: const Text('Default (latest)'),
+                        selected: _aiConfigId == null,
+                        showCheckmark: false,
+                        selectedColor: colorScheme.secondary.withValues(
+                          alpha: 0.14,
+                        ),
+                        side: BorderSide(
+                          color: _aiConfigId == null
+                              ? colorScheme.secondary
+                              : colorScheme.outline,
+                        ),
+                        onSelected: (_) => setState(() => _aiConfigId = null),
+                      ),
+                      for (final cfg in aiConfigs) ...<Widget>[
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          key: ValueKey<String>('chat_provider_${cfg.id}'),
+                          label: Text('${cfg.provider}/${cfg.modelName}'),
+                          selected: _aiConfigId == cfg.id,
+                          showCheckmark: false,
+                          selectedColor: colorScheme.secondary.withValues(
+                            alpha: 0.14,
+                          ),
+                          side: BorderSide(
+                            color: _aiConfigId == cfg.id
+                                ? colorScheme.secondary
+                                : colorScheme.outline,
+                          ),
+                          onSelected: (_) =>
+                              setState(() => _aiConfigId = cfg.id),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               TextField(
                 controller: _tagsController,
@@ -565,6 +676,7 @@ class _ChatScopeSheetState extends ConsumerState<_ChatScopeSheet> {
                       timeframeDays: _timeframeDays,
                       feedIds: _feedIds.toList(),
                       tags: tags,
+                      aiConfigId: _aiConfigId,
                     ),
                   );
                 },
