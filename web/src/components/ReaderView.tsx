@@ -824,11 +824,13 @@ export function ReaderView({
               <CardContent className="p-6">
                 {selectedEntry.content_html ? (
                   <div
-                    className="rss-prose max-w-none"
+                    className="typeset typeset-docs max-w-[37em]"
                     dangerouslySetInnerHTML={{ __html: selectedEntry.content_html }}
                   />
                 ) : (
-                  <p className="rss-prose whitespace-pre-wrap">{selectedEntry.content_text}</p>
+                  <div className="typeset typeset-docs max-w-[37em]">
+                    <p className="whitespace-pre-wrap">{selectedEntry.content_text}</p>
+                  </div>
                 )}
               </CardContent>
             </ScrollArea>
