@@ -2,8 +2,8 @@ apiVersion: v2
 name: ulakrss
 description: Self-hostable, multi-user RSS reader and AI-powered news intelligence hub
 type: application
-version: 1.0.0-beta.2
-appVersion: "1.0.0-beta.2"
+version: 1.0.0-beta.3
+appVersion: "1.0.0-beta.3"
 kubeVersion: ">=1.25.0-0"
 home: https://github.com/OpenKapaz/ulakrss
 icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
@@ -25,7 +25,7 @@ annotations:
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: ulakrss
-      image: ghcr.io/openkapaz/ulakrss:1.0.0-beta.2
+      image: ghcr.io/openkapaz/ulakrss:1.0.0-beta.3
   artifacthub.io/links: |
     - name: Source
       url: https://github.com/OpenKapaz/ulakrss
@@ -35,7 +35,9 @@ annotations:
       url: https://github.com/OpenKapaz/ulakrss/issues
   artifacthub.io/changes: |
     - kind: added
-      description: Dedicated GET /api/v1/auth/mobile/oidc/config mobile discovery endpoint, persisted Reader typography controls, offline article/digest cache with queued read/star sync, Android share-sheet feed receiver, and signed Android APK GitHub Release assets
+      description: Mobile Settings app-vs-server version mismatch warning banner, nav badge, and release link, plus AI Provider selector in mobile Agent Chat scope
+    - kind: fixed
+      description: Mobile Agent Chat SSE streamed error extraction, non-throwing spinner cleanup, tolerant UTF-8 and 401-retry SSE handling, history sanitization, and sign-out state reset
 dependencies:
   - name: postgresql
     version: "16.x.x"

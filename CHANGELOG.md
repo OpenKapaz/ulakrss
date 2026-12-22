@@ -4,6 +4,16 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0-beta.3] - 2026-12-22
+
+### Added
+- **Mobile Version Mismatch Warning:** Added background `GET /api/v1/health` probing in `AuthController` (`refreshServerHealth`), a **Settings** bottom-nav dot badge, a warning banner with a **Download update** link to GitHub Releases when app and server versions differ, a **Server version** row, and pull-to-refresh in Settings.
+- **Mobile Agent Chat AI Provider Selector:** Added an **AI Provider** selector in **Chat → Scope** (`ai_config_id`) plus an active provider pill in the chat scope strip.
+
+### Fixed
+- **Mobile Agent Chat SSE & Error Handling:** Extracted streamed FastAPI JSON error details via `ApiException.fromDioExceptionAsync`, ensured unexpected stream/decode errors render inline error bubbles and always clear `isStreaming`, hardened `SseClient` with `Utf8Decoder(allowMalformed: true)`, retry-safe `<dynamic>` responses (fixing `AuthInterceptor` 401 refresh retries), `'Accept-Encoding': 'identity'`, and explicit `'Content-Type': 'application/json'`.
+- **Chat History & Sign-Out Isolation:** Sanitized outgoing chat `history` (dropping empty/error turns, avoiding consecutive `user` turns, capping length) and invalidated user-scoped Riverpod providers on sign-out/server change so stale sessions never leak across accounts.
+
 ## [1.0.0-beta.2] - 2026-12-22
 
 ### Added

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ulakrss"
-version = "1.0.0-beta.2"
+version = "1.0.0-beta.3"
 description = "Self-hostable, multi-user RSS reader and AI-powered news intelligence hub."
 readme = "README.md"
 license = { file = "LICENSE" }

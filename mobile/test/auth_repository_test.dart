@@ -50,7 +50,7 @@ void main() {
         expect(options.path, '$serverUrl/api/v1/health');
         return jsonResponse(<String, dynamic>{
           'status': 'ok',
-          'version': '1.0.0-beta.2',
+          'version': '1.0.0-beta.3',
           'database_dialect': 'postgresql',
         });
       });
@@ -58,7 +58,7 @@ void main() {
       final repo = AuthRepository(apiDio: apiDio, publicDio: publicDio);
       final health = await repo.checkHealth(serverUrl);
       expect(health.isOk, isTrue);
-      expect(health.version, '1.0.0-beta.2');
+      expect(health.version, '1.0.0-beta.3');
       expect(health.databaseDialect, 'postgresql');
     });
 
