@@ -44,6 +44,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -624,20 +625,18 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                           />
                           Managed AI
                         </label>
-                        <select
-                          aria-label={`AI group for ${u.display_name ?? u.email ?? u.id}`}
+                        <Combobox
+                          ariaLabel={`AI group for ${u.display_name ?? u.email ?? u.id}`}
                           value={u.ai_group_id ?? ""}
                           disabled={busyUserId === u.id}
-                          onChange={(e) => handleChangeUserGroup(u, e.target.value)}
-                          className="h-8 rounded-md border border-input bg-background px-2 text-xs shadow-xs"
-                        >
-                          <option value="">No Group (Global Default)</option>
-                          {aiGroups.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              Group: {g.name}
-                            </option>
-                          ))}
-                        </select>
+                          onValueChange={(val) => handleChangeUserGroup(u, val)}
+                          className="h-8 w-[195px]"
+                          options={[
+                            { value: "", label: "No Group (Global Default)" },
+                            ...aiGroups.map((g) => ({ value: g.id, label: `Group: ${g.name}` })),
+                          ]}
+                          searchPlaceholder="Search groups..."
+                        />
 
                         {isMainAdmin && !isMain && (
                           isDelegated ? (
@@ -710,19 +709,17 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="ga-provider">Provider</Label>
-                      <select
+                      <Combobox
                         id="ga-provider"
+                        ariaLabel="Global AI Provider"
                         value={gaProvider}
-                        onChange={(e) => setGaProvider(e.target.value)}
-                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        required
-                      >
-                        {AI_PROVIDER_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        onValueChange={setGaProvider}
+                        options={AI_PROVIDER_OPTIONS.map((opt) => ({
+                          value: opt.value,
+                          label: opt.label,
+                        }))}
+                        searchPlaceholder="Search providers..."
+                      />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -885,33 +882,36 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                 <form onSubmit={handleSaveAdminAISettings} className="space-y-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="pol-default-cfg">Default Managed User Provider</Label>
-                    <select
+                    <Combobox
                       id="pol-default-cfg"
+                      ariaLabel="Default Managed User Provider"
                       value={polDefaultCfgId}
-                      onChange={(e) => setPolDefaultCfgId(e.target.value)}
-                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                    >
-                      <option value="">None (use provider marked Default)</option>
-                      {globalConfigs.map((cfg) => (
-                        <option key={cfg.id} value={cfg.id}>
-                          {cfg.name} ({cfg.provider} / {cfg.model_name})
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={setPolDefaultCfgId}
+                      options={[
+                        { value: "", label: "None (use provider marked Default)" },
+                        ...globalConfigs.map((cfg) => ({
+                          value: cfg.id,
+                          label: `${cfg.name} (${cfg.provider} / ${cfg.model_name})`,
+                        })),
+                      ]}
+                      searchPlaceholder="Search global providers..."
+                    />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="pol-tag-method">Global Tagging Method</Label>
-                      <select
+                      <Combobox
                         id="pol-tag-method"
+                        ariaLabel="Global Tagging Method"
+                        searchable={false}
                         value={polTagMethod}
-                        onChange={(e) => setPolTagMethod(e.target.value as "yake" | "ai")}
-                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                      >
-                        <option value="yake">YAKE (Local Keyword Extractor)</option>
-                        <option value="ai">AI Small / Mini Model</option>
-                      </select>
+                        onValueChange={(val) => setPolTagMethod(val as "yake" | "ai")}
+                        options={[
+                          { value: "yake", label: "YAKE (Local Keyword Extractor)" },
+                          { value: "ai", label: "AI Small / Mini Model" },
+                        ]}
+                      />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="pol-max-tags">Max Tags (1-10)</Label>
@@ -930,19 +930,20 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                     <div className="space-y-3 rounded-md border bg-muted/20 p-3">
                       <div className="space-y-1.5">
                         <Label htmlFor="pol-tag-cfg">Global Tagging AI Provider</Label>
-                        <select
+                        <Combobox
                           id="pol-tag-cfg"
+                          ariaLabel="Global Tagging AI Provider"
                           value={polTagCfgId}
-                          onChange={(e) => setPolTagCfgId(e.target.value)}
-                          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                        >
-                          <option value="">Use Default Global Provider</option>
-                          {globalConfigs.map((cfg) => (
-                            <option key={cfg.id} value={cfg.id}>
-                              {cfg.name} ({cfg.provider} / {cfg.model_name})
-                            </option>
-                          ))}
-                        </select>
+                          onValueChange={setPolTagCfgId}
+                          options={[
+                            { value: "", label: "Use Default Global Provider" },
+                            ...globalConfigs.map((cfg) => ({
+                              value: cfg.id,
+                              label: `${cfg.name} (${cfg.provider} / ${cfg.model_name})`,
+                            })),
+                          ]}
+                          searchPlaceholder="Search global providers..."
+                        />
                       </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="pol-tag-override">
@@ -1015,34 +1016,37 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="grp-ai">Assigned AI Provider</Label>
-                    <select
+                    <Combobox
                       id="grp-ai"
+                      ariaLabel="Assigned AI Provider"
                       value={grpAiCfgId}
-                      onChange={(e) => setGrpAiCfgId(e.target.value)}
-                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                    >
-                      <option value="">Use Default Global Provider</option>
-                      {globalConfigs.map((cfg) => (
-                        <option key={cfg.id} value={cfg.id}>
-                          {cfg.name} ({cfg.provider} / {cfg.model_name})
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={setGrpAiCfgId}
+                      options={[
+                        { value: "", label: "Use Default Global Provider" },
+                        ...globalConfigs.map((cfg) => ({
+                          value: cfg.id,
+                          label: `${cfg.name} (${cfg.provider} / ${cfg.model_name})`,
+                        })),
+                      ]}
+                      searchPlaceholder="Search global providers..."
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="grp-tag-method">Group Tagging Mode</Label>
-                    <select
+                    <Combobox
                       id="grp-tag-method"
+                      ariaLabel="Group Tagging Mode"
+                      searchable={false}
                       value={grpTagMethod}
-                      onChange={(e) =>
-                        setGrpTagMethod(e.target.value as "inherit" | "yake" | "ai")
+                      onValueChange={(val) =>
+                        setGrpTagMethod(val as "inherit" | "yake" | "ai")
                       }
-                      className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                    >
-                      <option value="inherit">Inherit Global Policy</option>
-                      <option value="yake">YAKE Only</option>
-                      <option value="ai">AI Small / Mini Model</option>
-                    </select>
+                      options={[
+                        { value: "inherit", label: "Inherit Global Policy" },
+                        { value: "yake", label: "YAKE Only" },
+                        { value: "ai", label: "AI Small / Mini Model" },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -1050,19 +1054,20 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="grp-tag-ai">Group Tagging Provider (optional)</Label>
-                      <select
+                      <Combobox
                         id="grp-tag-ai"
+                        ariaLabel="Group Tagging Provider"
                         value={grpTagCfgId}
-                        onChange={(e) => setGrpTagCfgId(e.target.value)}
-                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                      >
-                        <option value="">Use Group/Global Provider</option>
-                        {globalConfigs.map((cfg) => (
-                          <option key={cfg.id} value={cfg.id}>
-                            {cfg.name} ({cfg.provider} / {cfg.model_name})
-                          </option>
-                        ))}
-                      </select>
+                        onValueChange={setGrpTagCfgId}
+                        options={[
+                          { value: "", label: "Use Group/Global Provider" },
+                          ...globalConfigs.map((cfg) => ({
+                            value: cfg.id,
+                            label: `${cfg.name} (${cfg.provider} / ${cfg.model_name})`,
+                          })),
+                        ]}
+                        searchPlaceholder="Search global providers..."
+                      />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="grp-tag-override">Mini Model Override (optional)</Label>

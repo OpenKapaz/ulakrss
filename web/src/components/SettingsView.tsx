@@ -9,6 +9,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Star,
   Tags,
   Trash2,
 } from "lucide-react";
@@ -32,9 +33,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 
 interface SettingsViewProps {
   currentUser: User;
@@ -51,10 +54,12 @@ export function SettingsView({
   onReload,
   onNotice,
 }: SettingsViewProps) {
+  const [agentName, setAgentName] = useState("");
   const [provider, setProvider] = useState("openai");
   const [modelName, setModelName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [isDefaultAgent, setIsDefaultAgent] = useState(false);
 
   const [tokenName, setTokenName] = useState("");
   const [createdToken, setCreatedToken] = useState<string | null>(null);
@@ -131,16 +136,30 @@ export function SettingsView({
     e.preventDefault();
     try {
       await apiClient.createAIConfig({
+        name: agentName.trim() || null,
         provider: provider.trim(),
         model_name: modelName.trim(),
         base_url: baseUrl.trim() || null,
         api_key: apiKey.trim() || null,
+        is_default: isDefaultAgent,
       });
+      setAgentName("");
       setModelName("");
       setBaseUrl("");
       setApiKey("");
+      setIsDefaultAgent(false);
       await onReload();
-      onNotice("Saved BYOK AI provider configuration (API key encrypted with Fernet).");
+      onNotice("Saved BYOK AI agent configuration (API key encrypted with Fernet).");
+    } catch (err) {
+      onNotice((err as Error).message);
+    }
+  }
+
+  async function handleSetDefaultAI(cfg: AIConfig) {
+    try {
+      await apiClient.updateAIConfig(cfg.id, { is_default: true });
+      await onReload();
+      onNotice(`Set "${cfg.name ?? `${cfg.provider} / ${cfg.model_name}`}" as default agent.`);
     } catch (err) {
       onNotice((err as Error).message);
     }
@@ -263,22 +282,29 @@ export function SettingsView({
               </CardHeader>
               <CardContent className="space-y-5">
                 <form onSubmit={handleSaveAI} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ai-name">Agent Name (optional)</Label>
+                    <Input
+                      id="ai-name"
+                      value={agentName}
+                      onChange={(e) => setAgentName(e.target.value)}
+                      placeholder="e.g. Fast Local Qwen, Deep Analyst"
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="ai-provider">Provider</Label>
-                <select
+                <Combobox
                   id="ai-provider"
+                  ariaLabel="Provider"
                   value={provider}
-                  onChange={(e) => setProvider(e.target.value)}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  required
-                >
-                  {AI_PROVIDER_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={setProvider}
+                  options={AI_PROVIDER_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                  searchPlaceholder="Search providers..."
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="ai-model">Model Name</Label>
@@ -314,9 +340,19 @@ export function SettingsView({
                 placeholder="sk-... (optional for local Ollama)"
               />
             </div>
+            <div className="flex items-center justify-between rounded-md border bg-muted/20 px-3 py-2">
+              <Label htmlFor="ai-default-switch" className="text-xs font-normal cursor-pointer">
+                Set as default agent for Smart Dashboards &amp; Chat
+              </Label>
+              <Switch
+                id="ai-default-switch"
+                checked={isDefaultAgent}
+                onCheckedChange={setIsDefaultAgent}
+              />
+            </div>
             <Button type="submit" className="w-full">
               <Plus className="size-4" />
-              Save AI Provider
+              Save AI Agent
             </Button>
           </form>
 
@@ -324,7 +360,7 @@ export function SettingsView({
 
           <div className="space-y-2">
             {aiConfigs.length === 0 ? (
-              <p className="text-center text-xs text-muted-foreground">No providers configured.</p>
+              <p className="text-center text-xs text-muted-foreground">No agents configured.</p>
             ) : (
               aiConfigs.map((cfg) => {
                 const testRes = testResults[cfg.id];
@@ -334,10 +370,22 @@ export function SettingsView({
                     className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-sm"
                   >
                     <div className="min-w-0 space-y-1">
-                      <p className="font-medium">
-                        {cfg.provider} / {cfg.model_name}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-medium">
+                          {cfg.name ? cfg.name : `${cfg.provider} / ${cfg.model_name}`}
+                        </p>
+                        {cfg.is_default && (
+                          <Badge variant="default" className="gap-1 text-[10px]">
+                            <Star className="size-2.5" /> Default
+                          </Badge>
+                        )}
+                      </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        {cfg.name && (
+                          <span className="font-mono text-[11px]">
+                            {cfg.provider} / {cfg.model_name}
+                          </span>
+                        )}
                         {cfg.has_api_key && (
                           <span className="inline-flex items-center gap-1">
                             <Lock className="size-3" /> Encrypted key
@@ -354,6 +402,15 @@ export function SettingsView({
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
+                      {!cfg.is_default && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void handleSetDefaultAI(cfg)}
+                        >
+                          Set Default
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
@@ -405,16 +462,18 @@ export function SettingsView({
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="user-tag-method">Tagging Method</Label>
-                <select
+                <Combobox
                   id="user-tag-method"
+                  ariaLabel="Tagging Method"
+                  searchable={false}
                   value={tagMethod}
-                  onChange={(e) => setTagMethod(e.target.value as "default" | "yake" | "ai")}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  <option value="default">Default (Follow Global Policy)</option>
-                  <option value="yake">YAKE (Local Keyword Extractor)</option>
-                  <option value="ai">AI Small / Mini Model</option>
-                </select>
+                  onValueChange={(v) => setTagMethod(v as "default" | "yake" | "ai")}
+                  options={[
+                    { value: "default", label: "Default (Follow Global Policy)" },
+                    { value: "yake", label: "YAKE (Local Keyword Extractor)" },
+                    { value: "ai", label: "AI Small / Mini Model" },
+                  ]}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="user-tag-max">Max Tags (1-10)</Label>
@@ -433,19 +492,22 @@ export function SettingsView({
               <div className="space-y-3 rounded-md border bg-muted/20 p-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="user-tag-provider">Provider for Tagging</Label>
-                  <select
+                  <Combobox
                     id="user-tag-provider"
+                    ariaLabel="Provider for Tagging"
                     value={tagAiConfigId}
-                    onChange={(e) => setTagAiConfigId(e.target.value)}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
-                    <option value="">Use Primary BYOK Provider</option>
-                    {aiConfigs.map((cfg) => (
-                      <option key={cfg.id} value={cfg.id}>
-                        {cfg.provider} / {cfg.model_name}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={setTagAiConfigId}
+                    options={[
+                      { value: "", label: "Use Default BYOK Agent" },
+                      ...aiConfigs.map((cfg) => ({
+                        value: cfg.id,
+                        label: cfg.name
+                          ? `${cfg.name} (${cfg.provider} / ${cfg.model_name})`
+                          : `${cfg.provider} / ${cfg.model_name}`,
+                      })),
+                    ]}
+                    searchPlaceholder="Search agents..."
+                  />
                   {aiConfigs.length === 0 && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
                       Add a BYOK AI provider above to enable mini-model tagging (falls back to YAKE

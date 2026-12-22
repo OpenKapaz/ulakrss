@@ -1,10 +1,19 @@
-import { Check, ChevronsUpDown, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronsUpDown, X } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import { type Subscription } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
 interface FeedComboboxProps {
@@ -13,6 +22,7 @@ interface FeedComboboxProps {
   onChange: (next: string[]) => void;
   placeholder?: string;
   emptyLabel?: string;
+  className?: string;
 }
 
 export function FeedCombobox({
@@ -21,32 +31,9 @@ export function FeedCombobox({
   onChange,
   placeholder = "Select feeds...",
   emptyLabel = "No matching feeds.",
+  className,
 }: FeedComboboxProps) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handleOutsideClick(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, [open]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return subscriptions;
-    return subscriptions.filter((sub) => {
-      const label = (sub.custom_title ?? sub.feed.title ?? sub.feed.url).toLowerCase();
-      const url = sub.feed.url.toLowerCase();
-      const cat = (sub.category ?? "").toLowerCase();
-      return label.includes(q) || url.includes(q) || cat.includes(q);
-    });
-  }, [subscriptions, query]);
 
   const selectedSubscriptions = useMemo(() => {
     const byId = new Map(subscriptions.map((s) => [s.feed_id, s]));
@@ -62,76 +49,82 @@ export function FeedCombobox({
   }
 
   return (
-    <div ref={containerRef} className="relative min-w-0 space-y-2">
-      <Button
-        type="button"
-        variant="outline"
-        role="combobox"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-        className="h-9 w-full justify-between px-3 text-xs font-normal"
-      >
-        <span className="truncate">
-          {selectedFeedIds.length === 0
-            ? placeholder
-            : `${selectedFeedIds.length} feed${selectedFeedIds.length === 1 ? "" : "s"} selected`}
-        </span>
-        <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-60" />
-      </Button>
-
-      {open && (
-        <div className="w-full min-w-0 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
-          <div className="flex items-center gap-2 border-b px-2.5 py-1.5">
-            <Search className="size-3.5 shrink-0 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search feeds by name, URL, or category..."
-              className="h-7 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0"
-            />
-            {selectedFeedIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onChange([])}
-                className="shrink-0 text-[11px] text-primary hover:underline cursor-pointer"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-          <div className="max-h-48 overflow-y-auto p-1">
-            {filtered.length === 0 ? (
-              <p className="py-4 text-center text-xs text-muted-foreground">{emptyLabel}</p>
-            ) : (
-              filtered.map((sub) => {
-                const selected = selectedFeedIds.includes(sub.feed_id);
-                const label = sub.custom_title ?? sub.feed.title ?? sub.feed.url;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => toggleFeed(sub.feed_id)}
-                    className={cn(
-                      "flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs transition-colors cursor-pointer",
-                      selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/60",
-                    )}
-                  >
-                    <Check
-                      className={cn("size-3.5 shrink-0", selected ? "opacity-100" : "opacity-0")}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{label}</span>
-                    {sub.category && (
-                      <Badge variant="outline" className="shrink-0 text-[10px]">
-                        {sub.category}
-                      </Badge>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+    <div className={cn("min-w-0 space-y-2", className)}>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            className="h-9 w-full justify-between px-3 text-left text-xs font-normal"
+          >
+            <span className="truncate">
+              {selectedFeedIds.length === 0
+                ? placeholder
+                : `${selectedFeedIds.length} feed${selectedFeedIds.length === 1 ? "" : "s"} selected`}
+            </span>
+            <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-60" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-0"
+        >
+          <Command>
+            <div className="flex items-center">
+              <div className="min-w-0 flex-1">
+                <CommandInput
+                  placeholder="Search feeds by name, URL, or category..."
+                  className="h-8 text-xs"
+                />
+              </div>
+              {selectedFeedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChange([])}
+                  className="mr-2 shrink-0 text-[11px] text-primary hover:underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <CommandList>
+              <ScrollArea className="max-h-56">
+                <CommandEmpty>{emptyLabel}</CommandEmpty>
+                <CommandGroup>
+                  {subscriptions.map((sub) => {
+                    const selected = selectedFeedIds.includes(sub.feed_id);
+                    const label = sub.custom_title ?? sub.feed.title ?? sub.feed.url;
+                    return (
+                      <CommandItem
+                        key={sub.id}
+                        value={sub.feed_id}
+                        keywords={[label, sub.feed.url, sub.category ?? ""]}
+                        onSelect={() => toggleFeed(sub.feed_id)}
+                        className="text-xs"
+                      >
+                        <Check
+                          className={cn(
+                            "size-3.5 shrink-0",
+                            selected ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        {sub.category && (
+                          <Badge variant="outline" className="shrink-0 text-[10px]">
+                            {sub.category}
+                          </Badge>
+                        )}
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              </ScrollArea>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
 
       {selectedSubscriptions.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
