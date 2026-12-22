@@ -4,6 +4,15 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0-beta.1] - 2026-12-23
+
+### Added
+- **Reader `shadcn/typeset` Typography:** Installed `shadcn/typeset` (`web/src/typeset.css`) with self-hosted `@fontsource-variable/manrope`, `@fontsource-variable/oxanium`, and `@fontsource-variable/jetbrains-mono` fonts (CSP-safe, bundled in Vite assets) and wrapped Reader article content in `.typeset.typeset-docs` (#59).
+- **Agent Chat Markdown (`react-markdown` + `.typeset-chat`):** Rendered live and archived assistant messages in `ChatView` with `react-markdown` and `remark-gfm` inside a compact `.typeset-chat` preset (`14px`, leading `1.65`, flow `0.75em`), keeping raw HTML escaped and restricting links to `http:`, `https:`, and `mailto:` opening in a new tab (#60).
+
+### Changed
+- **Removed Legacy `.rss-prose` Rules:** Replaced custom Reader `.rss-prose` typography styles with `shadcn/typeset` (#59).
+
 ## [1.1.0-beta] - 2026-12-23
 
 ### Added
