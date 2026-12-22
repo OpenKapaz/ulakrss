@@ -9,7 +9,14 @@ import 'package:ulakrss/core/widgets/brand_logo.dart';
 import 'package:ulakrss/features/auth/presentation/login_screen.dart';
 import 'package:ulakrss/features/auth/presentation/server_setup_screen.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
+import 'package:ulakrss/features/chat/providers/chat_provider.dart';
+import 'package:ulakrss/features/dashboards/providers/dashboards_provider.dart';
+import 'package:ulakrss/features/feeds/providers/feeds_provider.dart';
+import 'package:ulakrss/features/niches/providers/niches_provider.dart';
+import 'package:ulakrss/features/queue/providers/queue_provider.dart';
+import 'package:ulakrss/features/reader/providers/reader_provider.dart';
 import 'package:ulakrss/features/shell/presentation/app_shell.dart';
+import 'package:ulakrss/features/shell/providers/shell_provider.dart';
 
 /// Bridges Riverpod auth state changes into [GoRouter.refreshListenable]
 /// without recreating the router on every rebuild.
@@ -23,7 +30,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ..onDispose(refreshNotifier.dispose)
     ..listen<AuthStatus>(
       authControllerProvider.select((state) => state.status),
-      (_, _) => refreshNotifier.notify(),
+      (previous, next) {
+        if (previous == AuthStatus.authenticated &&
+            (next == AuthStatus.unauthenticated ||
+                next == AuthStatus.needsServer)) {
+          // Clear user-scoped session state so stale chat history or feeds
+          // never leak across sign-out / account switches.
+          ref
+            ..invalidate(chatControllerProvider)
+            ..invalidate(dashboardsControllerProvider)
+            ..invalidate(readerControllerProvider)
+            ..invalidate(nichesControllerProvider)
+            ..invalidate(feedsControllerProvider)
+            ..invalidate(queueControllerProvider)
+            ..invalidate(shellTabIndexProvider);
+        }
+        refreshNotifier.notify();
+      },
     );
 
   return GoRouter(

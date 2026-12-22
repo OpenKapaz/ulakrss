@@ -43,6 +43,7 @@ class ChatBubbleMessage {
     this.sources = const <ChatSource>[],
     this.modelUsed,
     this.isStreaming = false,
+    this.isError = false,
   });
 
   final String role; // "user" | "assistant"
@@ -50,6 +51,7 @@ class ChatBubbleMessage {
   final List<ChatSource> sources;
   final String? modelUsed;
   final bool isStreaming;
+  final bool isError;
 
   bool get isUser => role == 'user';
 
@@ -58,6 +60,7 @@ class ChatBubbleMessage {
     List<ChatSource>? sources,
     String? modelUsed,
     bool? isStreaming,
+    bool? isError,
   }) {
     return ChatBubbleMessage(
       role: role,
@@ -65,6 +68,7 @@ class ChatBubbleMessage {
       sources: sources ?? this.sources,
       modelUsed: modelUsed ?? this.modelUsed,
       isStreaming: isStreaming ?? this.isStreaming,
+      isError: isError ?? this.isError,
     );
   }
 

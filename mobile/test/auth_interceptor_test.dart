@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ulakrss/core/network/auth_interceptor.dart';
+import 'package:ulakrss/core/network/sse_client.dart';
 
 import 'helpers/fakes.dart';
 
@@ -249,6 +252,64 @@ void main() {
       expect(refreshCalls, 0);
       expect(expiredCalled, isTrue);
       expect(await storage.readPatToken(), isNull);
+    });
+
+    test('retries ResponseType.stream POST cleanly after 401 token refresh', () async {
+      final storage = InMemoryTokenStorage();
+      await storage.saveOidcTokens(
+        accessToken: 'expired-access',
+        refreshToken: 'refresh-1',
+      );
+
+      final dio = Dio(BaseOptions(baseUrl: serverUrl));
+      final retryDio = Dio(BaseOptions(baseUrl: serverUrl));
+      final refreshDio = Dio();
+
+      dio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        return jsonResponse(
+          <String, String>{'detail': 'expired'},
+          statusCode: 401,
+        );
+      });
+      retryDio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        expect(options.headers['Authorization'], 'Bearer fresh-access');
+        return ResponseBody(
+          Stream<Uint8List>.value(
+            Uint8List.fromList(
+              utf8.encode('event: delta\ndata: {"content":"retried"}\n\n'),
+            ),
+          ),
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>['text/event-stream'],
+          },
+        );
+      });
+      refreshDio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        return jsonResponse(<String, dynamic>{
+          'access_token': 'fresh-access',
+          'refresh_token': 'refresh-2',
+          'token_type': 'bearer',
+          'expires_in': 900,
+          'user': fakeUserJson(),
+        });
+      });
+
+      dio.interceptors.add(
+        AuthInterceptor(
+          tokenStorage: storage,
+          retryDio: retryDio,
+          refreshDio: refreshDio,
+          getServerUrl: () => serverUrl,
+          onSessionExpired: () {},
+        ),
+      );
+
+      final events = await SseClient(
+        dio,
+      ).postStream('/api/v1/chat/stream', data: <String, dynamic>{}).toList();
+      expect(events, hasLength(1));
+      expect(events.single.tryDecodeJsonMap()?['content'], 'retried');
     });
   });
 }

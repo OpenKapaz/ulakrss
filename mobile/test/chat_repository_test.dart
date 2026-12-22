@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ulakrss/features/chat/data/chat_repository.dart';
 import 'package:ulakrss/features/chat/models/chat_models.dart';
+import 'package:ulakrss/features/chat/providers/chat_provider.dart';
 
 import 'helpers/fakes.dart';
 
@@ -115,5 +117,77 @@ void main() {
       expect(archived.messages, hasLength(2));
       expect(archived.messages.last.sources.single.entryId, 'e1');
     });
+
+    test('filters error and unpaired user history turns and sends ai_config_id', () async {
+      final dio = Dio();
+      Map<String, dynamic>? capturedBody;
+      dio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        capturedBody = options.data as Map<String, dynamic>;
+        return ResponseBody(
+          Stream<Uint8List>.value(
+            Uint8List.fromList(utf8.encode('event: done\ndata: {"model_used":"llama"}\n\n')),
+          ),
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>['text/event-stream'],
+          },
+        );
+      });
+
+      final repo = ChatRepository(dio);
+      await repo
+          .streamChat(
+            message: 'Current question',
+            history: const <ChatBubbleMessage>[
+              ChatBubbleMessage(role: 'user', content: 'Failed first prompt'),
+              ChatBubbleMessage(
+                role: 'assistant',
+                content: '403 error',
+                isError: true,
+              ),
+              ChatBubbleMessage(role: 'user', content: 'Good prompt'),
+              ChatBubbleMessage(role: 'assistant', content: 'Good answer'),
+            ],
+            aiConfigId: 'cfg-llama-1',
+          )
+          .toList();
+
+      expect(capturedBody?['ai_config_id'], 'cfg-llama-1');
+      final sentHistory = capturedBody?['history'] as List<dynamic>;
+      expect(sentHistory, hasLength(2));
+      expect((sentHistory[0] as Map<String, dynamic>)['content'], 'Good prompt');
+      expect((sentHistory[1] as Map<String, dynamic>)['content'], 'Good answer');
+    });
+  });
+
+  test('ChatController stops spinning and shows inline error bubble on unexpected stream errors', () async {
+    final dio = Dio();
+    dio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+      return ResponseBody(
+        Stream<Uint8List>.error(StateError('Simulated unexpected stream crash')),
+        200,
+        headers: <String, List<String>>{
+          Headers.contentTypeHeader: <String>['text/event-stream'],
+        },
+      );
+    });
+
+    final container = ProviderContainer(
+      overrides: [
+        chatRepositoryProvider.overrideWithValue(ChatRepository(dio)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container
+        .read(chatControllerProvider.notifier)
+        .sendMessage('Test prompt');
+
+    final state = container.read(chatControllerProvider);
+    expect(state.isStreaming, isFalse);
+    expect(state.messages, hasLength(2));
+    expect(state.messages.last.isError, isTrue);
+    expect(state.messages.last.isStreaming, isFalse);
+    expect(state.messages.last.content, contains('Simulated unexpected stream crash'));
   });
 }
