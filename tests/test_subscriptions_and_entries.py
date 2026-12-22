@@ -18,7 +18,7 @@ async def test_health_endpoint(client: httpx.AsyncClient) -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
-    assert data["version"] == "1.0.0-beta"
+    assert data["version"] == "1.0.0-beta.1"
     assert data["database_dialect"] == "sqlite"
 
 
