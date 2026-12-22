@@ -133,7 +133,7 @@ def test_weasyprint_ssrf_url_fetcher_blocks_file_private_and_metadata_redirects(
         assert result["redirected_url"] == "https://news.example.com/article"
 
 
-def test_weasyprint_url_fetcher_returns_url_fetcher_response_and_handles_subresource_errors() -> None:
+def test_weasyprint_url_fetcher_response_and_subresource_errors() -> None:
     from weasyprint.urls import URLFetcherResponse, URLFetchingError, fetch, select_source
 
     def fake_validator(url: str) -> list[str]:
@@ -175,9 +175,8 @@ def test_weasyprint_url_fetcher_returns_url_fetcher_response_and_handles_subreso
             "file:///etc/passwd",
             "http://127.0.0.1/secret",
         ):
-            with pytest.raises(URLFetchingError):
-                with fetch(wp_fetcher, failing_url):
-                    pass
+            with pytest.raises(URLFetchingError), fetch(wp_fetcher, failing_url):
+                pass
 
 
 def test_weasyprint_html_renders_pdf_with_external_css_and_blocked_subresources() -> None:
