@@ -25,6 +25,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Combobox } from "@/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
@@ -34,6 +35,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -59,7 +70,8 @@ export function ReaderView({
   onNotice,
 }: ReaderViewProps) {
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [cursorStack, setCursorStack] = useState<Array<string | null>>([null]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshingFeed, setRefreshingFeed] = useState(false);
@@ -112,13 +124,13 @@ export function ReaderView({
     }
   }, []);
 
-  const loadEntries = useCallback(
-    async (opts: { append?: boolean; cursor?: string } = {}) => {
-      if (!opts.append) setLoading(true);
+  const fetchPage = useCallback(
+    async (pageNumber: number, cursor: string | null) => {
+      setLoading(true);
       try {
         const page = await apiClient.listEntries({
           limit: 25,
-          cursor: opts.cursor,
+          cursor: cursor ?? undefined,
           feed_id: selectedFeedId || undefined,
           niche_id: selectedNicheId || undefined,
           category: selectedCategory || undefined,
@@ -127,10 +139,17 @@ export function ReaderView({
           unread_only: unreadOnly,
           starred_only: starredOnly,
         });
-        setEntries((prev) => (opts.append ? [...prev, ...page.items] : page.items));
-        setNextCursor(page.next_cursor);
+        setEntries(page.items);
+        setCurrentPage(pageNumber);
         setHasMore(page.has_more);
-        if (!opts.append) {
+        if (page.has_more && page.next_cursor) {
+          setCursorStack((prev) => {
+            const next = [...prev];
+            next[pageNumber] = page.next_cursor;
+            return next;
+          });
+        }
+        if (pageNumber === 1) {
           void loadTags();
         }
       } catch (err) {
@@ -152,15 +171,24 @@ export function ReaderView({
     ],
   );
 
+  // Reset pagination to page 1 whenever filters or query change.
+  useEffect(() => {
+    setCursorStack([null]);
+    void fetchPage(1, null);
+  }, [fetchPage]);
+
+  function handleGoToPage(pageNumber: number) {
+    if (pageNumber < 1 || loading) return;
+    const cursor = cursorStack[pageNumber - 1];
+    if (cursor === undefined) return;
+    void fetchPage(pageNumber, cursor);
+  }
+
   function toggleTagFilter(tag: string) {
     setSelectedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
     );
   }
-
-  useEffect(() => {
-    void loadEntries();
-  }, [loadEntries]);
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
@@ -213,7 +241,6 @@ export function ReaderView({
     }
   }, [selectedEntry, onStatsChange, onNotice]);
 
-  // Keyboard shortcuts: j/k navigate, s star, m read/unread, o/v open original, / search, ? help
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
@@ -282,7 +309,8 @@ export function ReaderView({
       if (selectedCategory) payload.category = selectedCategory;
       const res = await apiClient.bulkMarkRead(payload);
       onNotice(`Marked ${res.updated_count} entries as read.`);
-      await Promise.all([loadEntries(), onStatsChange()]);
+      setCursorStack([null]);
+      await Promise.all([fetchPage(1, null), onStatsChange()]);
     } catch (err) {
       onNotice((err as Error).message);
     }
@@ -302,7 +330,8 @@ export function ReaderView({
             ? "Feed is already up to date (304 Not Modified)."
             : `Polled feed: ${res.new_entries} new article(s).`,
         );
-        await Promise.all([loadEntries(), onStatsChange()]);
+        setCursorStack([null]);
+        await Promise.all([fetchPage(1, null), onStatsChange()]);
       }
     } catch (err) {
       onNotice((err as Error).message);
@@ -333,10 +362,47 @@ export function ReaderView({
       link.download = `ulakrss-${selectedEntry.id}.pdf`;
       link.click();
       URL.revokeObjectURL(url);
+      onNotice("Downloaded archived PDF.");
     } catch (err) {
       onNotice((err as Error).message);
     }
   }
+
+  const discoveredPages = Math.max(currentPage, cursorStack.length);
+  const feedOptions = [
+    { value: "", label: `All feeds (${stats.total_unread} unread)` },
+    ...subscriptions.map((s) => {
+      const count = stats.unread_by_feed[s.feed_id] ?? 0;
+      const label = s.custom_title ?? s.feed.title ?? s.feed.url;
+      return {
+        value: s.feed_id,
+        label: count > 0 ? `${label} (${count})` : label,
+        keywords: [s.feed.url, s.category ?? ""],
+      };
+    }),
+    ...sharedNicheFeeds.map((f) => {
+      const count = stats.unread_by_feed[f.id] ?? 0;
+      const label = f.title ?? f.url;
+      return {
+        value: f.id,
+        label: `${label} (Shared)${count > 0 ? ` (${count})` : ""}`,
+        keywords: [f.url],
+      };
+    }),
+  ];
+
+  const nicheOptions = [
+    { value: "", label: "All niches" },
+    ...niches.map((n) => ({
+      value: n.id,
+      label: n.is_owner ? n.name : `${n.name} (Shared)`,
+    })),
+  ];
+
+  const categoryOptions = [
+    { value: "", label: "All categories" },
+    ...availableCategories.map((cat) => ({ value: cat, label: cat })),
+  ];
 
   return (
     <div className="space-y-3">
@@ -362,9 +428,9 @@ export function ReaderView({
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <Card className="flex max-h-[calc(100vh-8.5rem)] flex-col gap-3 py-4">
-          <CardHeader className="space-y-3 px-4">
+      <div className="grid gap-6 lg:h-[calc(100vh-7.5rem)] lg:grid-cols-[380px_1fr]">
+        <Card className="flex min-h-0 flex-col gap-0 overflow-hidden py-0">
+          <CardHeader className="space-y-3 p-4">
             <form onSubmit={handleSearchSubmit} className="flex gap-2">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
@@ -381,87 +447,72 @@ export function ReaderView({
               </Button>
             </form>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <select
-                  aria-label="Filter by feed"
-                  value={selectedFeedId}
-                  onChange={(e) => setSelectedFeedId(e.target.value)}
-                  className="h-8 max-w-[165px] rounded-md border border-input bg-background px-2 text-xs outline-none"
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Combobox
+                ariaLabel="Filter by feed"
+                value={selectedFeedId}
+                onValueChange={setSelectedFeedId}
+                options={feedOptions}
+                placeholder="All feeds"
+                searchPlaceholder="Search feeds..."
+                className="h-8 max-w-[210px]"
+              />
+              {niches.length > 0 && (
+                <Combobox
+                  ariaLabel="Filter by niche"
+                  value={selectedNicheId}
+                  onValueChange={setSelectedNicheId}
+                  options={nicheOptions}
+                  placeholder="All niches"
+                  searchPlaceholder="Search niches..."
+                  className="h-8 max-w-[155px]"
+                />
+              )}
+              {availableCategories.length > 0 && (
+                <Combobox
+                  ariaLabel="Filter by category"
+                  value={selectedCategory}
+                  onValueChange={setSelectedCategory}
+                  options={categoryOptions}
+                  placeholder="All categories"
+                  searchPlaceholder="Search categories..."
+                  className="h-8 max-w-[150px]"
+                />
+              )}
+              {selectedFeedId && (
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-8"
+                  onClick={handleRefreshSelectedFeed}
+                  disabled={refreshingFeed}
+                  title="Poll feed now"
                 >
-                  <option value="">All feeds ({stats.total_unread} unread)</option>
-                  {subscriptions.map((s) => {
-                    const count = stats.unread_by_feed[s.feed_id] ?? 0;
-                    const label = s.custom_title ?? s.feed.title ?? s.feed.url;
-                    return (
-                      <option key={s.id} value={s.feed_id}>
-                        {label} {count > 0 ? `(${count})` : ""}
-                      </option>
-                    );
-                  })}
-                  {sharedNicheFeeds.map((f) => {
-                    const count = stats.unread_by_feed[f.id] ?? 0;
-                    const label = f.title ?? f.url;
-                    return (
-                      <option key={`shared-${f.id}`} value={f.id}>
-                        {label} (Shared) {count > 0 ? `(${count})` : ""}
-                      </option>
-                    );
-                  })}
-                </select>
-                {niches.length > 0 && (
-                  <select
-                    aria-label="Filter by niche"
-                    value={selectedNicheId}
-                    onChange={(e) => setSelectedNicheId(e.target.value)}
-                    className="h-8 max-w-[140px] rounded-md border border-input bg-background px-2 text-xs outline-none"
-                  >
-                    <option value="">All niches</option>
-                    {niches.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name}
-                        {!n.is_owner ? " (Shared)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {availableCategories.length > 0 && (
-                  <select
-                    aria-label="Filter by category"
-                    value={selectedCategory}
-                    onChange={(e) => setSelectedCategory(e.target.value)}
-                    className="h-8 max-w-[130px] rounded-md border border-input bg-background px-2 text-xs outline-none"
-                  >
-                    <option value="">All categories</option>
-                    {availableCategories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {selectedFeedId && (
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-8"
-                    onClick={handleRefreshSelectedFeed}
-                    disabled={refreshingFeed}
-                    title="Poll feed now"
-                  >
-                    <RefreshCw className={cn("size-3.5", refreshingFeed && "animate-spin")} />
-                  </Button>
-                )}
+                  <RefreshCw className={cn("size-3.5", refreshingFeed && "animate-spin")} />
+                </Button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <Switch checked={unreadOnly} onCheckedChange={setUnreadOnly} />
+                  Unread ({stats.total_unread})
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <Switch checked={starredOnly} onCheckedChange={setStarredOnly} />
+                  Starred ({stats.total_starred})
+                </label>
               </div>
               <div className="flex items-center gap-1">
-                <Button variant="ghost" size="sm" onClick={handleBulkMarkRead}>
+                <Button variant="ghost" size="sm" className="h-7 px-2" onClick={handleBulkMarkRead}>
                   <CheckCheck className="size-3.5" />
                   Mark read
                 </Button>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-8"
+                  className="size-7"
                   onClick={() => setShowShortcuts((v) => !v)}
                   title="Keyboard shortcuts (?)"
                 >
@@ -470,19 +521,8 @@ export function ReaderView({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <Switch checked={unreadOnly} onCheckedChange={setUnreadOnly} />
-                Unread ({stats.total_unread})
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <Switch checked={starredOnly} onCheckedChange={setStarredOnly} />
-                Starred ({stats.total_starred})
-              </label>
-            </div>
-
             {(topTags.length > 0 || selectedTags.length > 0) && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   type="button"
                   variant={selectedTags.length > 0 ? "secondary" : "outline"}
@@ -542,49 +582,51 @@ export function ReaderView({
                     className="pl-8"
                   />
                 </div>
-                <div className="flex max-h-64 flex-wrap items-center gap-1.5 overflow-y-auto rounded-lg border p-3">
-                  {(() => {
-                    const q = tagSearch.trim().toLowerCase();
-                    const filtered = topTags.filter((t) =>
-                      q ? t.tag.toLowerCase().includes(q) : true,
-                    );
-                    const maxCount = Math.max(1, ...topTags.map((t) => t.count));
-                    if (filtered.length === 0) {
-                      return (
-                        <p className="w-full py-6 text-center text-xs text-muted-foreground">
-                          No matching tags found.
-                        </p>
+                <ScrollArea className="max-h-64 rounded-lg border">
+                  <div className="flex flex-wrap items-center gap-1.5 p-3">
+                    {(() => {
+                      const q = tagSearch.trim().toLowerCase();
+                      const filtered = topTags.filter((t) =>
+                        q ? t.tag.toLowerCase().includes(q) : true,
                       );
-                    }
-                    return filtered.map((item) => {
-                      const active = selectedTags.includes(item.tag);
-                      const weight = item.count / maxCount;
-                      const sizeClass =
-                        weight > 0.66
-                          ? "px-2.5 py-1 text-sm font-semibold"
-                          : weight > 0.33
-                            ? "px-2 py-1 text-xs font-medium"
-                            : "px-2 py-0.5 text-[11px]";
-                      return (
-                        <button
-                          key={item.tag}
-                          type="button"
-                          onClick={() => toggleTagFilter(item.tag)}
-                          className={cn(
-                            "rounded-md border transition-colors cursor-pointer",
-                            sizeClass,
-                            active
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border bg-muted/40 text-foreground hover:bg-accent",
-                          )}
-                        >
-                          #{item.tag}{" "}
-                          <span className="opacity-70">({item.count})</span>
-                        </button>
-                      );
-                    });
-                  })()}
-                </div>
+                      const maxCount = Math.max(1, ...topTags.map((t) => t.count));
+                      if (filtered.length === 0) {
+                        return (
+                          <p className="w-full py-6 text-center text-xs text-muted-foreground">
+                            No matching tags found.
+                          </p>
+                        );
+                      }
+                      return filtered.map((item) => {
+                        const active = selectedTags.includes(item.tag);
+                        const weight = item.count / maxCount;
+                        const sizeClass =
+                          weight > 0.66
+                            ? "px-2.5 py-1 text-sm font-semibold"
+                            : weight > 0.33
+                              ? "px-2 py-1 text-xs font-medium"
+                              : "px-2 py-0.5 text-[11px]";
+                        return (
+                          <button
+                            key={item.tag}
+                            type="button"
+                            onClick={() => toggleTagFilter(item.tag)}
+                            className={cn(
+                              "rounded-md border transition-colors cursor-pointer",
+                              sizeClass,
+                              active
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-muted/40 text-foreground hover:bg-accent",
+                            )}
+                          >
+                            #{item.tag}{" "}
+                            <span className="opacity-70">({item.count})</span>
+                          </button>
+                        );
+                      });
+                    })()}
+                  </div>
+                </ScrollArea>
                 <DialogFooter className="flex-row justify-between sm:justify-between">
                   <Button
                     type="button"
@@ -603,20 +645,20 @@ export function ReaderView({
             </Dialog>
           </CardHeader>
           <Separator />
-          <CardContent className="flex-1 space-y-1.5 overflow-y-auto px-3">
-            {loading ? (
-              <div className="space-y-2 p-2">
-                <Skeleton className="h-14 w-full" />
-                <Skeleton className="h-14 w-full" />
-                <Skeleton className="h-14 w-full" />
-              </div>
-            ) : entries.length === 0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">
-                No articles match your current filter.
-              </p>
-            ) : (
-              <>
-                {entries.map((entry) => (
+          <ScrollArea className="min-h-0 flex-1 max-h-[55vh] lg:max-h-none">
+            <div className="space-y-1.5 p-3">
+              {loading ? (
+                <div className="space-y-2 p-1">
+                  <Skeleton className="h-14 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                  <Skeleton className="h-14 w-full" />
+                </div>
+              ) : entries.length === 0 ? (
+                <p className="py-10 text-center text-sm text-muted-foreground">
+                  No articles match your current filter.
+                </p>
+              ) : (
+                entries.map((entry) => (
                   <button
                     key={entry.id}
                     type="button"
@@ -661,23 +703,53 @@ export function ReaderView({
                       </div>
                     )}
                   </button>
-                ))}
-                {hasMore && nextCursor && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-2 w-full"
-                    onClick={() => loadEntries({ append: true, cursor: nextCursor })}
-                  >
-                    Load more
-                  </Button>
+                ))
+              )}
+            </div>
+          </ScrollArea>
+          <Separator />
+          <div className="p-2">
+            <Pagination>
+              <PaginationContent>
+                <PaginationItem>
+                  <PaginationPrevious
+                    disabled={currentPage <= 1 || loading}
+                    onClick={() => handleGoToPage(currentPage - 1)}
+                  />
+                </PaginationItem>
+                {Array.from({ length: discoveredPages }, (_, idx) => idx + 1)
+                  .slice(Math.max(0, currentPage - 2), currentPage + 1)
+                  .map((pageNum) => (
+                    <PaginationItem key={pageNum}>
+                      <PaginationLink
+                        isActive={pageNum === currentPage}
+                        disabled={loading}
+                        onClick={() => handleGoToPage(pageNum)}
+                      >
+                        {pageNum}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ))}
+                {hasMore && (
+                  <PaginationItem>
+                    <PaginationEllipsis />
+                  </PaginationItem>
                 )}
-              </>
-            )}
-          </CardContent>
+                <PaginationItem>
+                  <PaginationNext
+                    disabled={
+                      loading ||
+                      (!hasMore && cursorStack[currentPage] === undefined)
+                    }
+                    onClick={() => handleGoToPage(currentPage + 1)}
+                  />
+                </PaginationItem>
+              </PaginationContent>
+            </Pagination>
+          </div>
         </Card>
 
-        <Card className="min-h-[60vh]">
+        <Card className="flex min-h-[50vh] flex-col overflow-hidden py-0 lg:min-h-0">
           {!selectedEntry ? (
             <CardContent className="flex h-full flex-col items-center justify-center py-20 text-center text-muted-foreground">
               <p className="text-sm font-medium text-foreground">Select an article to read</p>
@@ -688,8 +760,8 @@ export function ReaderView({
               </p>
             </CardContent>
           ) : (
-            <>
-              <CardHeader className="space-y-3">
+            <ScrollArea className="h-full min-h-0 flex-1">
+              <CardHeader className="space-y-3 p-6">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{selectedEntry.feed_title ?? "RSS Feed"}</Badge>
                   <span className="text-xs text-muted-foreground">
@@ -749,7 +821,7 @@ export function ReaderView({
                 </div>
               </CardHeader>
               <Separator />
-              <CardContent className="pt-6">
+              <CardContent className="p-6">
                 {selectedEntry.content_html ? (
                   <div
                     className="rss-prose max-w-none"
@@ -759,7 +831,7 @@ export function ReaderView({
                   <p className="rss-prose whitespace-pre-wrap">{selectedEntry.content_text}</p>
                 )}
               </CardContent>
-            </>
+            </ScrollArea>
           )}
         </Card>
       </div>

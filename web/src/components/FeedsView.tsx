@@ -1,13 +1,12 @@
 import {
   Compass,
-  Download,
-  FileUp,
   Plus,
   RefreshCw,
   Rss,
+  Search,
   Trash2,
 } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { apiClient, type DiscoveredFeed, type Niche, type Subscription } from "@/api";
 import { Badge } from "@/components/ui/badge";
@@ -21,10 +20,28 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { Separator } from "@/components/ui/separator";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+
+const PAGE_SIZE = 10;
 
 interface FeedsViewProps {
   subscriptions: Subscription[];
@@ -41,13 +58,49 @@ export function FeedsView({
   onReload,
   onNotice,
 }: FeedsViewProps) {
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [feedUrl, setFeedUrl] = useState("");
   const [category, setCategory] = useState("");
   const [autoArchive, setAutoArchive] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredFeed[]>([]);
-  const [opmlXml, setOpmlXml] = useState("");
   const [pollingSubId, setPollingSubId] = useState<string | null>(null);
-  const opmlFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [subPage, setSubPage] = useState(1);
+  const [sharedPage, setSharedPage] = useState(1);
+
+  const filteredSubs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return subscriptions;
+    return subscriptions.filter((sub) => {
+      const title = (sub.custom_title ?? sub.feed.title ?? "").toLowerCase();
+      return (
+        title.includes(q) ||
+        sub.feed.url.toLowerCase().includes(q) ||
+        (sub.category ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [subscriptions, searchQuery]);
+
+  const totalSubPages = Math.max(1, Math.ceil(filteredSubs.length / PAGE_SIZE));
+  const pagedSubs = filteredSubs.slice((subPage - 1) * PAGE_SIZE, subPage * PAGE_SIZE);
+
+  useEffect(() => {
+    setSubPage(1);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (subPage > totalSubPages) setSubPage(totalSubPages);
+  }, [subPage, totalSubPages]);
+
+  const sharedItems = useMemo(
+    () =>
+      sharedNiches.flatMap((niche) =>
+        niche.resolved_feeds.map((feed) => ({ niche, feed })),
+      ),
+    [sharedNiches],
+  );
+  const totalSharedPages = Math.max(1, Math.ceil(sharedItems.length / PAGE_SIZE));
+  const pagedShared = sharedItems.slice((sharedPage - 1) * PAGE_SIZE, sharedPage * PAGE_SIZE);
 
   async function handleSubscribe(e: FormEvent) {
     e.preventDefault();
@@ -61,6 +114,7 @@ export function FeedsView({
       setCategory("");
       setAutoArchive(false);
       setDiscovered([]);
+      setAddSheetOpen(false);
       await onReload();
       onNotice("Subscribed to feed. Worker will poll new entries shortly.");
     } catch (err) {
@@ -85,6 +139,7 @@ export function FeedsView({
     try {
       await apiClient.updateSubscription(sub.id, { auto_archive_enabled: enabled });
       await onReload();
+      onNotice(`Auto-PDF ${enabled ? "enabled" : "disabled"} for "${sub.custom_title ?? sub.feed.title ?? sub.feed.url}".`);
     } catch (err) {
       onNotice((err as Error).message);
     }
@@ -119,200 +174,142 @@ export function FeedsView({
     }
   }
 
-  async function handleOpmlImport(e: FormEvent) {
-    e.preventDefault();
-    if (!opmlXml.trim()) return;
-    try {
-      const res = await apiClient.importOpml(opmlXml);
-      setOpmlXml("");
-      await onReload();
-      onNotice(
-        `OPML import complete: ${res.imported} added, ${res.skipped_existing} existing, ${res.rejected_ssrf} rejected.`,
-      );
-    } catch (err) {
-      onNotice((err as Error).message);
-    }
-  }
-
-  async function handleOpmlFileChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    try {
-      const text = await file.text();
-      if (!text.trim()) {
-        onNotice("Selected OPML file is empty.");
-        return;
-      }
-      const res = await apiClient.importOpml(text);
-      setOpmlXml("");
-      await onReload();
-      onNotice(
-        `Imported "${file.name}": ${res.imported} added, ${res.skipped_existing} existing, ${res.rejected_ssrf} rejected.`,
-      );
-    } catch (err) {
-      onNotice((err as Error).message);
-    }
-  }
-
-  async function handleOpmlExport() {
-    try {
-      const blob = await apiClient.downloadBlob("/api/v1/subscriptions/export/opml");
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "ulakrss-subscriptions.opml";
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      onNotice((err as Error).message);
-    }
-  }
-
   return (
-    <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
-      <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Add RSS / Atom Feed</CardTitle>
-            <CardDescription className="text-xs">
-              Paste a feed URL directly or click Discover on any website URL.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <form onSubmit={handleSubscribe} className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="feed-url">Feed or Website URL</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="feed-url"
-                    type="url"
-                    placeholder="https://hackaday.com/feed/"
-                    value={feedUrl}
-                    onChange={(e) => setFeedUrl(e.target.value)}
-                    required
-                  />
-                  <Button type="button" variant="outline" size="sm" onClick={handleDiscover}>
-                    <Compass className="size-4" />
-                    Discover
-                  </Button>
-                </div>
-              </div>
-
-              {discovered.length > 0 && (
-                <div className="space-y-1.5 rounded-lg border bg-muted/40 p-2.5">
-                  <p className="text-xs font-medium text-muted-foreground">Discovered Feeds:</p>
-                  {discovered.map((item) => (
-                    <button
-                      key={item.url}
-                      type="button"
-                      onClick={() => setFeedUrl(item.url)}
-                      className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-accent cursor-pointer"
-                    >
-                      <strong>{item.title ?? "Feed"}</strong> — {item.url}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="feed-cat">Category (optional)</Label>
-                <Input
-                  id="feed-cat"
-                  placeholder="e.g. Tech, Geopolitics, Security"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                />
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div className="space-y-0.5">
-                  <Label htmlFor="auto-arch-new">Auto-archive PDFs</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Automatically save new entries as WeasyPrint PDFs
-                  </p>
-                </div>
-                <Switch
-                  id="auto-arch-new"
-                  checked={autoArchive}
-                  onCheckedChange={setAutoArchive}
-                />
-              </div>
-
-              <Button type="submit" className="w-full">
-                <Plus className="size-4" />
-                Subscribe
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">OPML 2.0 Import / Export</CardTitle>
-            <CardDescription className="text-xs">
-              Migrate feeds in or out of UlakRSS cleanly.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <form onSubmit={handleOpmlImport} className="space-y-3">
-              <Textarea
-                rows={4}
-                placeholder="Paste OPML 2.0 XML here..."
-                value={opmlXml}
-                onChange={(e) => setOpmlXml(e.target.value)}
-              />
-              <div className="flex flex-wrap gap-2">
-                <input
-                  ref={opmlFileInputRef}
-                  type="file"
-                  accept=".opml,.xml,text/xml,application/xml"
-                  className="hidden"
-                  onChange={(e) => void handleOpmlFileChange(e)}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => opmlFileInputRef.current?.click()}
-                >
-                  <FileUp className="size-4" />
-                  Upload .opml / .xml
-                </Button>
-                <Button type="submit" variant="secondary" size="sm" disabled={!opmlXml.trim()}>
-                  <FileUp className="size-4" />
-                  Import Pasted XML
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={handleOpmlExport}>
-                  <Download className="size-4" />
-                  Export OPML
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-
+    <div className="space-y-6">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle className="text-base">Subscriptions</CardTitle>
             <CardDescription className="text-xs">
               Feeds are deduplicated globally across users while state stays private.
             </CardDescription>
           </div>
-          <Badge variant="secondary">{subscriptions.length} active</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">{subscriptions.length} active</Badge>
+            <Sheet open={addSheetOpen} onOpenChange={setAddSheetOpen}>
+              <SheetTrigger asChild>
+                <Button size="sm">
+                  <Plus className="size-4" />
+                  Add Feed
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="right" className="overflow-y-auto">
+                <SheetHeader>
+                  <SheetTitle>Add RSS / Atom Feed</SheetTitle>
+                  <SheetDescription>
+                    Paste a feed URL directly or click Discover on any website URL.
+                  </SheetDescription>
+                </SheetHeader>
+                <form onSubmit={handleSubscribe} className="flex flex-1 flex-col gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="feed-url">Feed or Website URL</Label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="feed-url"
+                        type="url"
+                        placeholder="https://hackaday.com/feed/"
+                        value={feedUrl}
+                        onChange={(e) => setFeedUrl(e.target.value)}
+                        required
+                      />
+                      <Button type="button" variant="outline" size="sm" onClick={handleDiscover}>
+                        <Compass className="size-4" />
+                        Discover
+                      </Button>
+                    </div>
+                  </div>
+
+                  {discovered.length > 0 && (
+                    <div className="space-y-1.5 rounded-lg border bg-muted/40 p-2.5">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Discovered Feeds:
+                      </p>
+                      {discovered.map((item) => (
+                        <button
+                          key={item.url}
+                          type="button"
+                          onClick={() => setFeedUrl(item.url)}
+                          className="block w-full truncate rounded px-2 py-1 text-left text-xs hover:bg-accent cursor-pointer"
+                        >
+                          <strong>{item.title ?? "Feed"}</strong> — {item.url}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="feed-cat">Category (optional)</Label>
+                    <Input
+                      id="feed-cat"
+                      placeholder="e.g. Tech, Geopolitics, Security"
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg border p-3">
+                    <div className="space-y-0.5">
+                      <Label htmlFor="auto-arch-new">Auto-archive PDFs</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Automatically save new entries as WeasyPrint PDFs
+                      </p>
+                    </div>
+                    <Switch
+                      id="auto-arch-new"
+                      checked={autoArchive}
+                      onCheckedChange={setAutoArchive}
+                    />
+                  </div>
+
+                  <SheetFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setAddSheetOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit">
+                      <Plus className="size-4" />
+                      Subscribe
+                    </Button>
+                  </SheetFooter>
+                </form>
+              </SheetContent>
+            </Sheet>
+          </div>
         </CardHeader>
+
+        {subscriptions.length > 0 && (
+          <div className="px-6 pb-4">
+            <div className="relative max-w-sm">
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search subscriptions..."
+                className="h-9 pl-8 text-sm"
+              />
+            </div>
+          </div>
+        )}
+
         <Separator />
         <CardContent className="divide-y pt-2">
-          {subscriptions.length === 0 ? (
+          {filteredSubs.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
               <Rss className="mb-3 size-7" />
-              <p className="text-sm font-medium text-foreground">No subscriptions yet</p>
-              <p className="mt-1 text-xs">Add your first RSS/Atom feed on the left.</p>
+              <p className="text-sm font-medium text-foreground">
+                {subscriptions.length === 0 ? "No subscriptions yet" : "No matching feeds"}
+              </p>
+              <p className="mt-1 text-xs">
+                {subscriptions.length === 0
+                  ? 'Click "Add Feed" to subscribe to your first RSS/Atom source.'
+                  : "Try a different search query."}
+              </p>
             </div>
           ) : (
-            subscriptions.map((sub) => (
+            pagedSubs.map((sub) => (
               <div
                 key={sub.id}
                 className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
@@ -365,9 +362,47 @@ export function FeedsView({
             ))
           )}
         </CardContent>
+
+        {totalSubPages > 1 && (
+          <>
+            <Separator />
+            <div className="flex flex-col items-center justify-between gap-2 px-6 py-3 sm:flex-row">
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Showing {(subPage - 1) * PAGE_SIZE + 1}–
+                {Math.min(subPage * PAGE_SIZE, filteredSubs.length)} of {filteredSubs.length}
+              </p>
+              <Pagination className="mx-0 w-auto">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      disabled={subPage <= 1}
+                      onClick={() => setSubPage((p) => Math.max(1, p - 1))}
+                    />
+                  </PaginationItem>
+                  {Array.from({ length: totalSubPages }, (_, i) => i + 1).map((pageNum) => (
+                    <PaginationItem key={pageNum}>
+                      <PaginationLink
+                        isActive={pageNum === subPage}
+                        onClick={() => setSubPage(pageNum)}
+                      >
+                        {pageNum}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ))}
+                  <PaginationItem>
+                    <PaginationNext
+                      disabled={subPage >= totalSubPages}
+                      onClick={() => setSubPage((p) => Math.min(totalSubPages, p + 1))}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            </div>
+          </>
+        )}
       </Card>
 
-      {sharedNiches.length > 0 && (
+      {sharedItems.length > 0 && (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>
@@ -380,26 +415,57 @@ export function FeedsView({
           </CardHeader>
           <Separator />
           <CardContent className="divide-y pt-2">
-            {sharedNiches.flatMap((niche) =>
-              niche.resolved_feeds.map((feed) => (
-                <div
-                  key={`${niche.id}-${feed.id}`}
-                  className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium">{feed.title ?? feed.url}</p>
-                      <Badge variant="secondary">{niche.name}</Badge>
-                      <Badge variant="outline" className="text-[11px]">
-                        from {niche.owner_display_name ?? niche.owner_email ?? "User"}
-                      </Badge>
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">{feed.url}</p>
+            {pagedShared.map(({ niche, feed }) => (
+              <div
+                key={`${niche.id}-${feed.id}`}
+                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate text-sm font-medium">{feed.title ?? feed.url}</p>
+                    <Badge variant="secondary">{niche.name}</Badge>
+                    <Badge variant="outline" className="text-[11px]">
+                      from {niche.owner_display_name ?? niche.owner_email ?? "User"}
+                    </Badge>
                   </div>
+                  <p className="truncate text-xs text-muted-foreground">{feed.url}</p>
                 </div>
-              )),
-            )}
+              </div>
+            ))}
           </CardContent>
+          {totalSharedPages > 1 && (
+            <>
+              <Separator />
+              <div className="px-6 py-3">
+                <Pagination>
+                  <PaginationContent>
+                    <PaginationItem>
+                      <PaginationPrevious
+                        disabled={sharedPage <= 1}
+                        onClick={() => setSharedPage((p) => Math.max(1, p - 1))}
+                      />
+                    </PaginationItem>
+                    {Array.from({ length: totalSharedPages }, (_, i) => i + 1).map((pageNum) => (
+                      <PaginationItem key={pageNum}>
+                        <PaginationLink
+                          isActive={pageNum === sharedPage}
+                          onClick={() => setSharedPage(pageNum)}
+                        >
+                          {pageNum}
+                        </PaginationLink>
+                      </PaginationItem>
+                    ))}
+                    <PaginationItem>
+                      <PaginationNext
+                        disabled={sharedPage >= totalSharedPages}
+                        onClick={() => setSharedPage((p) => Math.min(totalSharedPages, p + 1))}
+                      />
+                    </PaginationItem>
+                  </PaginationContent>
+                </Pagination>
+              </div>
+            </>
+          )}
         </Card>
       )}
     </div>
