@@ -2,8 +2,8 @@ apiVersion: v2
 name: ulakrss
 description: Self-hostable, multi-user RSS reader and AI-powered news intelligence hub
 type: application
-version: 1.0.0-beta
-appVersion: "1.0.0-beta"
+version: 1.0.0-beta.1
+appVersion: "1.0.0-beta.1"
 kubeVersion: ">=1.25.0-0"
 home: https://github.com/OpenKapaz/ulakrss
 icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
@@ -25,7 +25,7 @@ annotations:
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: ulakrss
-      image: ghcr.io/openkapaz/ulakrss:1.0.0-beta
+      image: ghcr.io/openkapaz/ulakrss:1.0.0-beta.1
   artifacthub.io/links: |
     - name: Source
       url: https://github.com/OpenKapaz/ulakrss
@@ -35,9 +35,9 @@ annotations:
       url: https://github.com/OpenKapaz/ulakrss/issues
   artifacthub.io/changes: |
     - kind: added
-      description: Smart Dashboard drag-and-drop reordering, Default Landing Meta-Digest roll-up, and per-dashboard queued Refresh Digest
-    - kind: added
-      description: Reader Category filter, searchable multi-select Tag Cloud modal, persistent Chat Archives sidebar, and OPML file upload
+      description: Native Flutter mobile companion app (Android-first, iOS-ready) with OIDC PKCE/PAT auth, Smart Dashboards SSE, Reader + PDF archiving, Niches sharing, Agent Chat, Feeds/OPML, Action Queue, and Settings
+    - kind: changed
+      description: Migrated repository, GHCR container images, Helm chart publishing, and mobile app IDs (org.openkapaz.ulakrss) to the OpenKapaz GitHub organization
 dependencies:
   - name: postgresql
     version: "16.x.x"

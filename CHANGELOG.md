@@ -4,6 +4,14 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0-beta.1] - 2026-12-22
+
+### Added
+- **Flutter Mobile Companion App (`org.openkapaz.ulakrss`):** Added the Android-first, iOS-ready Flutter app under `mobile/` with server setup + `/api/v1/health` check, OIDC PKCE (`ulakrss://auth/callback`) & PAT auth (`flutter_secure_storage`), single-flight rotating refresh token interceptor, Smart Dashboards with SSE live refresh/Meta-Digest/reorder/citations, cursor-paginated Reader with HTML view & PDF archiving, Niches CRUD + invite-based sharing, Agent Chat SSE + read-only archives, Feeds/OPML, Action Queue + cancel, AI/PAT Settings, Android release signing config, and GitHub Actions Android CI workflow.
+
+### Changed
+- **Organization Migration (`OpenKapaz`):** Migrated repository URLs, GHCR container images (`ghcr.io/openkapaz/ulakrss`), Helm chart publishing (`https://openkapaz.github.io/ulakrss` & `oci://ghcr.io/openkapaz/charts/ulakrss`), `Chart.yaml` maintainer metadata, and mobile app IDs to the `OpenKapaz` GitHub organization.
+
 ## [1.0.0-beta] - 2026-12-16
 
 ### Milestone
