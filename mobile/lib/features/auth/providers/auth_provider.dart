@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +41,8 @@ class AuthState {
   final AuthMode? authMode;
   final bool isBusy;
   final String? errorMessage;
+
+  bool get hasVersionMismatch => serverHealth?.hasVersionMismatch() ?? false;
 
   static const Object _unset = Object();
 
@@ -149,6 +153,7 @@ class AuthController extends Notifier<AuthState> {
         status: AuthStatus.unauthenticated,
         serverUrl: serverUrl,
       );
+      unawaited(refreshServerHealth());
       return;
     }
 
@@ -170,6 +175,7 @@ class AuthController extends Notifier<AuthState> {
         authMode: effectiveMode,
         user: user,
       );
+      unawaited(refreshServerHealth());
     } on ApiException catch (err) {
       if (!ref.mounted) return;
       if (err.statusCode == 401) {
@@ -186,6 +192,23 @@ class AuthController extends Notifier<AuthState> {
           errorMessage: err.message,
         );
       }
+      unawaited(refreshServerHealth());
+    }
+  }
+
+  Future<void> refreshServerHealth() async {
+    final serverUrl = state.serverUrl;
+    if (serverUrl == null || serverUrl.isEmpty) return;
+    try {
+      final health = await ref.read(authRepositoryProvider).checkHealth(
+        serverUrl,
+      );
+      if (!ref.mounted || state.serverUrl != serverUrl) return;
+      state = state.copyWith(serverHealth: health);
+    } on ApiException {
+      // Non-fatal background health check; keep existing state.
+    } catch (_) {
+      // Ignore transient decode/adapter errors during background probe.
     }
   }
 
@@ -307,6 +330,9 @@ class AuthController extends Notifier<AuthState> {
         authMode: AuthMode.oidc,
         user: pair.user,
       );
+      if (state.serverHealth == null) {
+        unawaited(refreshServerHealth());
+      }
     } on PlatformException catch (err) {
       if (!ref.mounted) return;
       final isCancelled = err.code.toUpperCase().contains('CANCEL');
@@ -359,6 +385,9 @@ class AuthController extends Notifier<AuthState> {
         authMode: AuthMode.pat,
         user: user,
       );
+      if (state.serverHealth == null) {
+        unawaited(refreshServerHealth());
+      }
     } on ApiException catch (err) {
       if (!ref.mounted) return;
       state = state.copyWith(

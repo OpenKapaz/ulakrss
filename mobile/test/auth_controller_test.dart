@@ -9,6 +9,7 @@ import 'package:ulakrss/core/network/pkce.dart';
 import 'package:ulakrss/core/storage/token_storage.dart';
 import 'package:ulakrss/core/theme/theme_provider.dart';
 import 'package:ulakrss/features/auth/data/web_auth_launcher.dart';
+import 'package:ulakrss/features/auth/models/health_status.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
 
 import 'helpers/fakes.dart';
@@ -188,6 +189,158 @@ void main() {
       expect(state.errorMessage, contains('state'));
       expect(exchangeCalled, isFalse);
       expect(await tokenStorage.readAccessToken(), isNull);
+    });
+  });
+
+  group('HealthStatus version mismatch', () {
+    test('normalizeAppVersion trims, strips leading v/V, and drops +build', () {
+      expect(normalizeAppVersion('  v1.0.0-beta.2+3  '), '1.0.0-beta.2');
+      expect(normalizeAppVersion('V1.2.3+45'), '1.2.3');
+      expect(normalizeAppVersion('1.0.0'), '1.0.0');
+    });
+
+    test('hasVersionMismatch handles matching, normalized, prerelease, and unknown', () {
+      expect(
+        const HealthStatus(status: 'ok', version: '1.0.0-beta.2')
+            .hasVersionMismatch(appVersion: '1.0.0-beta.2'),
+        isFalse,
+      );
+      expect(
+        const HealthStatus(status: 'ok', version: 'v1.0.0-beta.2+10')
+            .hasVersionMismatch(appVersion: 'V1.0.0-beta.2+3'),
+        isFalse,
+      );
+      expect(
+        const HealthStatus(status: 'ok', version: '1.0.0-beta.3')
+            .hasVersionMismatch(appVersion: '1.0.0-beta.2'),
+        isTrue,
+      );
+      expect(
+        const HealthStatus(status: 'ok', version: 'unknown')
+            .hasVersionMismatch(appVersion: '1.0.0-beta.2'),
+        isFalse,
+      );
+      expect(
+        const HealthStatus(status: 'ok', version: '   ')
+            .hasVersionMismatch(appVersion: '1.0.0-beta.2'),
+        isFalse,
+      );
+    });
+
+    test('bootstrap probes /api/v1/health and refreshes upgraded server version', () async {
+      final tokenStorage = InMemoryTokenStorage();
+      await tokenStorage.savePatToken('ulak_boot_pat');
+      final prefs = InMemoryAppPreferences(serverUrl: serverUrl);
+      var serverVersion = '9.9.9';
+
+      final publicDio = Dio();
+      publicDio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        if (options.path.endsWith(AppConstants.healthPath)) {
+          return jsonResponse(<String, dynamic>{
+            'status': 'ok',
+            'version': serverVersion,
+            'database_dialect': 'postgresql',
+          });
+        }
+        return jsonResponse(<String, String>{'detail': 'Not Found'}, statusCode: 404);
+      });
+
+      final apiDio = Dio();
+      apiDio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        if (options.path.endsWith(AppConstants.authMePath)) {
+          return jsonResponse(fakeUserJson());
+        }
+        return jsonResponse(<String, String>{'detail': 'Not Found'}, statusCode: 404);
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          tokenStorageProvider.overrideWithValue(tokenStorage),
+          appPreferencesProvider.overrideWithValue(prefs),
+          publicDioProvider.overrideWithValue(publicDio),
+          apiDioProvider.overrideWithValue(apiDio),
+          retryDioProvider.overrideWithValue(Dio()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(authControllerProvider);
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+        final current = container.read(authControllerProvider);
+        if (current.status == AuthStatus.authenticated &&
+            current.serverHealth != null) {
+          break;
+        }
+      }
+
+      final initialState = container.read(authControllerProvider);
+      expect(initialState.status, AuthStatus.authenticated);
+      expect(initialState.serverHealth?.version, '9.9.9');
+      expect(initialState.hasVersionMismatch, isTrue);
+
+      serverVersion = AppConstants.appVersion;
+      await container
+          .read(authControllerProvider.notifier)
+          .refreshServerHealth();
+
+      final updatedState = container.read(authControllerProvider);
+      expect(updatedState.serverHealth?.version, AppConstants.appVersion);
+      expect(updatedState.hasVersionMismatch, isFalse);
+    });
+
+    test('bootstrap remains authenticated when /api/v1/health fails', () async {
+      final tokenStorage = InMemoryTokenStorage();
+      await tokenStorage.savePatToken('ulak_boot_pat');
+      final prefs = InMemoryAppPreferences(serverUrl: serverUrl);
+
+      final publicDio = Dio();
+      publicDio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        if (options.path.endsWith(AppConstants.healthPath)) {
+          return jsonResponse(
+            <String, dynamic>{'detail': 'Internal error'},
+            statusCode: 500,
+          );
+        }
+        return jsonResponse(<String, String>{'detail': 'Not Found'}, statusCode: 404);
+      });
+
+      final apiDio = Dio();
+      apiDio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        if (options.path.endsWith(AppConstants.authMePath)) {
+          return jsonResponse(fakeUserJson());
+        }
+        return jsonResponse(<String, String>{'detail': 'Not Found'}, statusCode: 404);
+      });
+
+      final container = ProviderContainer(
+        overrides: [
+          tokenStorageProvider.overrideWithValue(tokenStorage),
+          appPreferencesProvider.overrideWithValue(prefs),
+          publicDioProvider.overrideWithValue(publicDio),
+          apiDioProvider.overrideWithValue(apiDio),
+          retryDioProvider.overrideWithValue(Dio()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(authControllerProvider);
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+        if (container.read(authControllerProvider).status !=
+            AuthStatus.booting) {
+          break;
+        }
+      }
+      // Allow the background health probe to complete and confirm it stays null.
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      final state = container.read(authControllerProvider);
+      expect(state.status, AuthStatus.authenticated);
+      expect(state.serverHealth, isNull);
+      expect(state.hasVersionMismatch, isFalse);
     });
   });
 }
