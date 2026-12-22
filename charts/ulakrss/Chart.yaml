@@ -2,8 +2,8 @@ apiVersion: v2
 name: ulakrss
 description: Self-hostable, multi-user RSS reader and AI-powered news intelligence hub
 type: application
-version: 1.0.0-beta.4
-appVersion: "1.0.0-beta.4"
+version: 1.1.0-beta
+appVersion: "1.1.0-beta"
 kubeVersion: ">=1.25.0-0"
 home: https://github.com/OpenKapaz/ulakrss
 icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
@@ -25,7 +25,7 @@ annotations:
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: ulakrss
-      image: ghcr.io/openkapaz/ulakrss:1.0.0-beta.4
+      image: ghcr.io/openkapaz/ulakrss:1.1.0-beta
   artifacthub.io/links: |
     - name: Source
       url: https://github.com/OpenKapaz/ulakrss
@@ -34,8 +34,10 @@ annotations:
     - name: Issues
       url: https://github.com/OpenKapaz/ulakrss/issues
   artifacthub.io/changes: |
-    - kind: fixed
-      description: WeasyPrint 70.0 PDF archiving crash by returning URLFetcherResponse with _fail_on_errors=False from the SSRF-safe URL fetcher adapter and sharing an SSRF-safe httpx.Client in WeasyPrintRenderer
+    - kind: added
+      description: Named multi-agent BYOK defaults with Alembic migration 0002_user_ai_config_default, guaranteed per-section dashboard citations with InlineCitation cards, and Web UI overhaul using shadcn Sidebar, Sonner Toast, Combobox, ScrollArea, Sheet, Drawer, Popover, Pagination, Conversation, Message, PromptInput, and ModelSelector
+    - kind: changed
+      description: Moved OPML 2.0 import/export to a dedicated Tools sidebar item below Settings/Admin and replaced all raw select elements across Web UI with shadcn Combobox
 dependencies:
   - name: postgresql
     version: "16.x.x"
