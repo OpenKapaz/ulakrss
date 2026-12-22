@@ -5,6 +5,56 @@ entries:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
         - kind: added
+          description: Installed shadcn/typeset with self-hosted Manrope, Oxanium, and JetBrains Mono fonts for Reader articles and added react-markdown + remark-gfm with a compact .typeset-chat preset (with strict HTML and link sanitization) for Agent Chat
+        - kind: changed
+          description: Replaced legacy Reader .rss-prose rules with shadcn/typeset
+      artifacthub.io/containsSecurityUpdates: "false"
+      artifacthub.io/images: |
+        - name: ulakrss
+          image: ghcr.io/openkapaz/ulakrss:1.1.0-beta.1
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Source
+          url: https://github.com/OpenKapaz/ulakrss
+        - name: Documentation
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
+        - name: Issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
+      artifacthub.io/prerelease: "true"
+    apiVersion: v2
+    appVersion: 1.1.0-beta.1
+    created: "2026-12-22T21:17:39.344562179Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
+      hub
+    digest: 53993e3c8b141b914c2d2153487887c5e299f6abb02c1fa4749e90e8a041205e
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
+    keywords:
+    - rss
+    - ai
+    - mcp
+    - fastapi
+    - weasyprint
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
+    name: ulakrss
+    sources:
+    - https://github.com/OpenKapaz/ulakrss
+    type: application
+    urls:
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-1.1.0-beta.1/ulakrss-1.1.0-beta.1.tgz
+    version: 1.1.0-beta.1
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
           description: Named multi-agent BYOK defaults with Alembic migration 0002_user_ai_config_default, guaranteed per-section dashboard citations with InlineCitation cards, and Web UI overhaul using shadcn Sidebar, Sonner Toast, Combobox, ScrollArea, Sheet, Drawer, Popover, Pagination, Conversation, Message, PromptInput, and ModelSelector
         - kind: changed
           description: Moved OPML 2.0 import/export to a dedicated Tools sidebar item below Settings/Admin and replaced all raw select elements across Web UI with shadcn Combobox
@@ -605,4 +655,4 @@ entries:
     urls:
     - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.3.0-alpha/ulakrss-0.3.0-alpha.tgz
     version: 0.3.0-alpha
-generated: "2026-12-22T20:41:19.710903656Z"
+generated: "2026-12-22T21:17:39.344635465Z"
