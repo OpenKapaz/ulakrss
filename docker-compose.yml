@@ -11,7 +11,7 @@ x-ulakrss-common: &ulakrss-common
   build:
     context: .
     dockerfile: Dockerfile
-  image: ulakrss:1.0.0-beta.3
+  image: ulakrss:1.0.0-beta.4
   restart: unless-stopped
   env_file:
     - path: .env
@@ -68,7 +68,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ulakrss:1.0.0-beta.3
+    image: ulakrss:1.0.0-beta.4
     profiles: ["mcp"]
     restart: unless-stopped
     depends_on:

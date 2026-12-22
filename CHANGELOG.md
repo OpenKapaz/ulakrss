@@ -4,6 +4,11 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0-beta.4] - 2026-12-22
+
+### Fixed
+- **WeasyPrint 70.0 PDF Archiving Crash:** Added `SSRFSafeWeasyPrintURLFetcher` (returning `URLFetcherResponse` with `_fail_on_errors = False`) and `build_weasyprint_url_fetcher()`, and updated `WeasyPrintRenderer.render_entry_pdf()` to share a scoped SSRF-safe `httpx.Client` across live-page fetching and PDF subresource fetching (#52).
+
 ## [1.0.0-beta.3] - 2026-12-22
 
 ### Added
