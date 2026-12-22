@@ -186,10 +186,12 @@ export interface DashboardSnapshot {
 
 export interface AIConfig {
   id: string;
+  name: string | null;
   provider: string;
   model_name: string;
   base_url: string | null;
   has_api_key: boolean;
+  is_default: boolean;
 }
 
 export interface AIProviderOption {
@@ -917,13 +919,32 @@ export class UlakClient {
   }
 
   createAIConfig(payload: {
+    name?: string | null;
     provider: string;
     model_name: string;
     base_url?: string | null;
     api_key?: string | null;
+    is_default?: boolean;
   }): Promise<AIConfig> {
     return this.request<AIConfig>("/api/v1/ai-configs", {
       method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateAIConfig(
+    id: string,
+    payload: {
+      name?: string | null;
+      provider?: string;
+      model_name?: string;
+      base_url?: string | null;
+      api_key?: string | null;
+      is_default?: boolean;
+    },
+  ): Promise<AIConfig> {
+    return this.request<AIConfig>(`/api/v1/ai-configs/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     });
   }
