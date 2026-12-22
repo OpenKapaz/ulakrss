@@ -11,6 +11,31 @@ from ulakrss.config import Settings
 from ulakrss.core.security import generate_pkce_pair
 
 
+async def test_mobile_oidc_config_endpoint(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    test_settings: Settings,
+) -> None:
+    oidc_client, _ = _build_mock_oidc_client(test_settings)
+    app.dependency_overrides[get_oidc_client] = lambda: oidc_client
+
+    ok_resp = await client.get("/api/v1/auth/mobile/oidc/config")
+    assert ok_resp.status_code == 200
+    payload = ok_resp.json()
+    assert payload["authorization_endpoint"] == "https://idp.example.com/authorize"
+    assert payload["client_id"] == test_settings.oidc_client_id
+    assert payload["scope"] == test_settings.oidc_scopes
+    assert payload["redirect_uri"] == "ulakrss://auth/callback"
+    assert "ulakrss://auth/callback" in payload["allowed_redirect_uris"]
+
+    unconfigured = Settings(oidc_issuer_url=None, oidc_client_id=None)
+    from ulakrss.auth.oidc import OIDCClient
+
+    app.dependency_overrides[get_oidc_client] = lambda: OIDCClient(unconfigured)
+    err_resp = await client.get("/api/v1/auth/mobile/oidc/config")
+    assert err_resp.status_code == 503
+
+
 async def test_mobile_oidc_pkce_jwt_rotation_and_replay_detection(
     app: FastAPI,
     client: httpx.AsyncClient,
@@ -114,6 +139,7 @@ async def test_openapi_31_contract_is_valid_for_flutter_generation(
     paths = spec["paths"]
     for required_path in (
         "/api/v1/health",
+        "/api/v1/auth/mobile/oidc/config",
         "/api/v1/auth/mobile/oidc/exchange",
         "/api/v1/auth/mobile/refresh",
         "/api/v1/subscriptions",

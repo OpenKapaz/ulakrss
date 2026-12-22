@@ -38,6 +38,7 @@ from ulakrss.schemas.auth import (
     APITokenCreate,
     APITokenCreateResponse,
     APITokenRead,
+    MobileOIDCConfigResponse,
     MobileOIDCExchangeRequest,
     MobileRefreshRequest,
     MobileTokenPairResponse,
@@ -367,6 +368,41 @@ async def _issue_mobile_token_pair(
         user=UserRead.model_validate(user),
     )
     return response, refresh_row
+
+
+@router.get("/mobile/oidc/config", response_model=MobileOIDCConfigResponse)
+async def mobile_oidc_config(
+    settings: Settings = Depends(get_settings),
+    oidc_client: OIDCClient = Depends(get_oidc_client),
+) -> MobileOIDCConfigResponse:
+    """Return discovered OIDC parameters for Flutter PKCE mobile sign-in."""
+    try:
+        doc = await oidc_client.discover()
+    except OIDCConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except OIDCAuthError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    allowed_uris = list(settings.allowed_mobile_redirect_uris)
+    if not allowed_uris:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No mobile OIDC redirect URIs are configured.",
+        )
+
+    return MobileOIDCConfigResponse(
+        authorization_endpoint=doc.authorization_endpoint,
+        client_id=settings.oidc_client_id or "",
+        scope=settings.oidc_scopes,
+        redirect_uri=allowed_uris[0],
+        allowed_redirect_uris=allowed_uris,
+    )
 
 
 @router.post("/mobile/oidc/exchange", response_model=MobileTokenPairResponse)

@@ -317,6 +317,55 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             ),
           ),
           const SizedBox(height: 4),
+          if (state.isOffline || state.pendingSyncCount > 0)
+            Container(
+              key: const Key('reader_offline_banner'),
+              margin: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: colorScheme.secondary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: colorScheme.secondary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    state.isOffline
+                        ? Icons.cloud_off_rounded
+                        : Icons.sync_rounded,
+                    size: 16,
+                    color: colorScheme.secondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      <String>[
+                        if (state.isOffline)
+                          'Offline · showing cached articles',
+                        if (state.pendingSyncCount > 0)
+                          '${state.pendingSyncCount} pending sync',
+                      ].join(' · '),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        ref.read(readerControllerProvider.notifier).refreshAll(),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(state.isOffline ? 'Retry' : 'Sync'),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () =>

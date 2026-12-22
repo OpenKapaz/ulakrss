@@ -8,8 +8,11 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:ulakrss/core/network/api_client.dart';
+import 'package:ulakrss/core/storage/offline_cache.dart';
 import 'package:ulakrss/features/reader/models/reader_models.dart';
+import 'package:ulakrss/features/reader/models/reader_typography.dart';
 import 'package:ulakrss/features/reader/providers/reader_provider.dart';
+import 'package:ulakrss/features/reader/providers/reader_typography_provider.dart';
 
 /// Distraction-free mobile article reader rendering `nh3`-sanitized RSS HTML
 /// with font scaling, read/star sync, external link opening, and PDF archive
@@ -51,8 +54,6 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
   bool _triggeringArchive = false;
   Timer? _archivePollTimer;
 
-  double _fontSize = 16;
-
   @override
   void initState() {
     super.initState();
@@ -88,6 +89,20 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
       await _fetchArchiveStatus(entryId);
     } on ApiException catch (err) {
       if (!mounted) return;
+      if (err.isNetworkError) {
+        final cached = await ref
+            .read(offlineCacheStoreProvider)
+            .readCachedEntry(entryId);
+        if (!mounted) return;
+        if (cached != null) {
+          setState(() {
+            _entry = cached;
+            _loadingEntry = false;
+          });
+          _markReadOnOpen(cached);
+          return;
+        }
+      }
       setState(() {
         _loadError = err.message;
         _loadingEntry = false;
@@ -231,10 +246,13 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
     }
   }
 
-  void _adjustFontSize(double delta) {
-    setState(() {
-      _fontSize = (_fontSize + delta).clamp(13, 24);
-    });
+  Future<void> _openTypographySheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const _TypographySheet(),
+    );
   }
 
   void _showSnack(String message) {
@@ -260,14 +278,10 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
         actions: <Widget>[
           if (entry != null) ...<Widget>[
             IconButton(
-              tooltip: 'Decrease text size',
-              onPressed: _fontSize <= 13 ? null : () => _adjustFontSize(-1.5),
-              icon: const Icon(Icons.text_decrease_rounded, size: 20),
-            ),
-            IconButton(
-              tooltip: 'Increase text size',
-              onPressed: _fontSize >= 24 ? null : () => _adjustFontSize(1.5),
-              icon: const Icon(Icons.text_increase_rounded, size: 20),
+              key: const Key('article_typography_button'),
+              tooltip: 'Typography',
+              onPressed: _openTypographySheet,
+              icon: const Icon(Icons.text_fields_rounded, size: 20),
             ),
             IconButton(
               key: const Key('article_star_button'),
@@ -351,6 +365,7 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
     final formattedDate = DateFormat('MMM d, y · HH:mm').format(
       entry.publishedAt.toLocal(),
     );
+    final typography = ref.watch(readerTypographyProvider);
     final hasHtml = entry.contentHtml.trim().isNotEmpty;
 
     return SelectionArea(
@@ -431,8 +446,9 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
             HtmlWidget(
               entry.contentHtml,
               textStyle: TextStyle(
-                fontSize: _fontSize,
-                height: 1.62,
+                fontSize: typography.fontSize,
+                height: typography.lineHeight,
+                fontFamily: typography.fontFamily.fontFamilyName,
                 color: colorScheme.onSurface.withValues(alpha: 0.92),
               ),
               onTapUrl: (url) async {
@@ -457,7 +473,8 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
                 if (tag == 'pre' || tag == 'code') {
                   return <String, String>{
                     'font-family': 'monospace',
-                    'font-size': '${(_fontSize - 2).clamp(11, 20)}px',
+                    'font-size':
+                        '${(typography.fontSize - 2).clamp(11, 20)}px',
                   };
                 }
                 if (tag == 'img') {
@@ -473,8 +490,9 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
             Text(
               entry.contentText,
               style: TextStyle(
-                fontSize: _fontSize,
-                height: 1.62,
+                fontSize: typography.fontSize,
+                height: typography.lineHeight,
+                fontFamily: typography.fontFamily.fontFamilyName,
                 color: colorScheme.onSurface.withValues(alpha: 0.92),
               ),
             )
@@ -637,6 +655,146 @@ class _ArticleReaderScreenState extends ConsumerState<ArticleReaderScreen> {
                 : Text(archive?.isFailed == true ? 'Retry PDF' : 'Archive PDF'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TypographySheet extends ConsumerWidget {
+  const _TypographySheet();
+
+  static const List<({String label, double value})> _spacingPresets =
+      <({String label, double value})>[
+        (label: 'Compact', value: 1.35),
+        (label: 'Normal', value: 1.62),
+        (label: 'Relaxed', value: 1.88),
+      ];
+
+  double _nearestSpacing(double current) {
+    var best = _spacingPresets.first.value;
+    var bestDiff = (current - best).abs();
+    for (final preset in _spacingPresets) {
+      final diff = (current - preset.value).abs();
+      if (diff < bestDiff) {
+        best = preset.value;
+        bestDiff = diff;
+      }
+    }
+    return best;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final typography = ref.watch(readerTypographyProvider);
+    final controller = ref.read(readerTypographyProvider.notifier);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Typography',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('typography_reset_button'),
+                  onPressed: controller.reset,
+                  child: const Text('Reset'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Text('Text size', style: theme.textTheme.labelLarge),
+                Text(
+                  '${typography.fontSize.toStringAsFixed(1)} pt',
+                  key: const Key('typography_font_size_label'),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colorScheme.secondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              children: <Widget>[
+                IconButton(
+                  key: const Key('typography_decrease_button'),
+                  tooltip: 'Decrease text size',
+                  onPressed: typography.fontSize <= ReaderTypography.minFontSize
+                      ? null
+                      : () => controller.adjustFontSize(-1.0),
+                  icon: const Icon(Icons.text_decrease_rounded),
+                ),
+                Expanded(
+                  child: Slider(
+                    key: const Key('typography_size_slider'),
+                    min: ReaderTypography.minFontSize,
+                    max: ReaderTypography.maxFontSize,
+                    divisions: 22,
+                    value: typography.fontSize,
+                    onChanged: controller.setFontSize,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('typography_increase_button'),
+                  tooltip: 'Increase text size',
+                  onPressed: typography.fontSize >= ReaderTypography.maxFontSize
+                      ? null
+                      : () => controller.adjustFontSize(1.0),
+                  icon: const Icon(Icons.text_increase_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('Font', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<ReaderFontFamily>(
+              key: const Key('typography_font_family_segment'),
+              segments: ReaderFontFamily.values
+                  .map(
+                    (family) => ButtonSegment<ReaderFontFamily>(
+                      value: family,
+                      label: Text(family.label),
+                    ),
+                  )
+                  .toList(growable: false),
+              selected: <ReaderFontFamily>{typography.fontFamily},
+              onSelectionChanged: (selection) =>
+                  controller.setFontFamily(selection.first),
+            ),
+            const SizedBox(height: 14),
+            Text('Line spacing', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<double>(
+              key: const Key('typography_spacing_segment'),
+              segments: _spacingPresets
+                  .map(
+                    (preset) => ButtonSegment<double>(
+                      value: preset.value,
+                      label: Text(preset.label),
+                    ),
+                  )
+                  .toList(growable: false),
+              selected: <double>{_nearestSpacing(typography.lineHeight)},
+              onSelectionChanged: (selection) =>
+                  controller.setLineHeight(selection.first),
+            ),
+          ],
+        ),
       ),
     );
   }

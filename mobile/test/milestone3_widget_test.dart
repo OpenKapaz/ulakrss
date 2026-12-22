@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:ulakrss/app.dart';
+import 'package:ulakrss/core/storage/offline_cache.dart';
 import 'package:ulakrss/core/theme/theme_provider.dart';
 import 'package:ulakrss/features/auth/data/web_auth_launcher.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
@@ -157,6 +158,9 @@ void main() {
           overrides: [
             tokenStorageProvider.overrideWithValue(tokenStorage),
             appPreferencesProvider.overrideWithValue(prefs),
+            offlineCacheStoreProvider.overrideWithValue(
+              InMemoryOfflineCacheStore(),
+            ),
             publicDioProvider.overrideWithValue(Dio()),
             apiDioProvider.overrideWithValue(apiDio),
             retryDioProvider.overrideWithValue(Dio()),

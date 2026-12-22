@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:ulakrss/core/network/api_client.dart';
+import 'package:ulakrss/core/storage/offline_cache.dart';
 import 'package:ulakrss/features/auth/providers/auth_provider.dart';
 import 'package:ulakrss/features/dashboards/data/dashboards_repository.dart';
 import 'package:ulakrss/features/dashboards/models/dashboard_models.dart';
@@ -18,6 +19,8 @@ class DashboardsState {
     this.isLoading = false,
     this.isLoadingSnapshots = false,
     this.isSaving = false,
+    this.isOffline = false,
+    this.cachedAt,
     this.errorMessage,
     this.noticeMessage,
   });
@@ -30,6 +33,8 @@ class DashboardsState {
   final bool isLoading;
   final bool isLoadingSnapshots;
   final bool isSaving;
+  final bool isOffline;
+  final DateTime? cachedAt;
   final String? errorMessage;
   final String? noticeMessage;
 
@@ -84,6 +89,8 @@ class DashboardsState {
     bool? isLoading,
     bool? isLoadingSnapshots,
     bool? isSaving,
+    bool? isOffline,
+    Object? cachedAt = _unset,
     Object? errorMessage = _unset,
     Object? noticeMessage = _unset,
   }) {
@@ -100,6 +107,10 @@ class DashboardsState {
       isLoading: isLoading ?? this.isLoading,
       isLoadingSnapshots: isLoadingSnapshots ?? this.isLoadingSnapshots,
       isSaving: isSaving ?? this.isSaving,
+      isOffline: isOffline ?? this.isOffline,
+      cachedAt: identical(cachedAt, _unset)
+          ? this.cachedAt
+          : cachedAt as DateTime?,
       errorMessage: identical(errorMessage, _unset)
           ? this.errorMessage
           : errorMessage as String?,
@@ -127,6 +138,65 @@ class DashboardsController extends Notifier<DashboardsState> {
     });
     Future<void>.microtask(loadDashboards);
     return const DashboardsState(isLoading: true);
+  }
+
+  Future<void> _persistDashboardsCache() async {
+    await ref.read(offlineCacheStoreProvider).saveDashboardsSnapshot(
+      CachedDashboardsSnapshot(
+        dashboards: state.dashboards,
+        snapshotsByDashboard: state.snapshotsByDashboard,
+        cachedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  Future<void> _applyDashboardsOfflineFallback({String? fallbackError}) async {
+    final cached = await ref
+        .read(offlineCacheStoreProvider)
+        .readDashboardsSnapshot();
+    if (!ref.mounted) return;
+    if (cached == null || cached.dashboards.isEmpty) {
+      state = state.copyWith(
+        isLoading: false,
+        isLoadingSnapshots: false,
+        isOffline: true,
+        errorMessage: fallbackError,
+      );
+      return;
+    }
+
+    String? selectedId = state.selectedDashboardId;
+    if (selectedId == null ||
+        !cached.dashboards.any((d) => d.id == selectedId)) {
+      final defaultDash = cached.dashboards
+          .where((d) => d.isDefaultLanding)
+          .firstOrNull;
+      selectedId = defaultDash?.id ?? cached.dashboards.first.id;
+    }
+
+    final nextSelected = Map<String, String>.from(
+      state.selectedSnapshotIdByDashboard,
+    );
+    for (final entry in cached.snapshotsByDashboard.entries) {
+      if (entry.value.isNotEmpty && !nextSelected.containsKey(entry.key)) {
+        final preferred = DashboardsState.preferredSnapshot(entry.value);
+        if (preferred != null) {
+          nextSelected[entry.key] = preferred.id;
+        }
+      }
+    }
+
+    state = state.copyWith(
+      dashboards: cached.dashboards,
+      selectedDashboardId: selectedId,
+      snapshotsByDashboard: cached.snapshotsByDashboard,
+      selectedSnapshotIdByDashboard: nextSelected,
+      isLoading: false,
+      isLoadingSnapshots: false,
+      isOffline: true,
+      cachedAt: cached.cachedAt,
+      errorMessage: null,
+    );
   }
 
   Future<void> loadDashboards() async {
@@ -161,7 +231,10 @@ class DashboardsController extends Notifier<DashboardsState> {
         selectedDashboardId: selectedId,
         activeJobsByDashboard: mergedJobs,
         isLoading: false,
+        isOffline: false,
+        cachedAt: null,
       );
+      await _persistDashboardsCache();
 
       // Re-attach SSE streams for any active jobs discovered on boot.
       for (final entry in hydratedJobs.entries) {
@@ -175,6 +248,10 @@ class DashboardsController extends Notifier<DashboardsState> {
       }
     } on ApiException catch (err) {
       if (!ref.mounted) return;
+      if (err.isNetworkError) {
+        await _applyDashboardsOfflineFallback(fallbackError: err.message);
+        return;
+      }
       state = state.copyWith(isLoading: false, errorMessage: err.message);
     }
   }
@@ -220,9 +297,16 @@ class DashboardsController extends Notifier<DashboardsState> {
         snapshotsByDashboard: nextMap,
         selectedSnapshotIdByDashboard: nextSelected,
         isLoadingSnapshots: false,
+        isOffline: false,
+        cachedAt: null,
       );
+      await _persistDashboardsCache();
     } on ApiException catch (err) {
       if (!ref.mounted) return;
+      if (err.isNetworkError) {
+        await _applyDashboardsOfflineFallback(fallbackError: err.message);
+        return;
+      }
       state = state.copyWith(
         isLoadingSnapshots: false,
         errorMessage: err.message,

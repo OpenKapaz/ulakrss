@@ -208,6 +208,49 @@ class DashboardsScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
         children: <Widget>[
+          if (state.isOffline)
+            Container(
+              key: const Key('dashboards_offline_banner'),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: colorScheme.secondary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: colorScheme.secondary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.cloud_off_rounded,
+                    size: 16,
+                    color: colorScheme.secondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Offline · showing cached digests',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref
+                        .read(dashboardsControllerProvider.notifier)
+                        .loadDashboards(),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
           // Dashboard switcher chips
           SizedBox(
             height: 40,

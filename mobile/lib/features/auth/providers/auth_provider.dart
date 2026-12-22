@@ -6,6 +6,7 @@ import 'package:ulakrss/core/config/app_constants.dart';
 import 'package:ulakrss/core/network/api_client.dart';
 import 'package:ulakrss/core/network/auth_interceptor.dart';
 import 'package:ulakrss/core/network/pkce.dart';
+import 'package:ulakrss/core/storage/offline_cache.dart';
 import 'package:ulakrss/core/storage/token_storage.dart';
 import 'package:ulakrss/core/theme/theme_provider.dart';
 import 'package:ulakrss/features/auth/data/auth_repository.dart';
@@ -397,6 +398,7 @@ class AuthController extends Notifier<AuthState> {
     }
 
     await tokens.clearAll();
+    await ref.read(offlineCacheStoreProvider).clearAll();
     if (!ref.mounted) return;
 
     state = AuthState(

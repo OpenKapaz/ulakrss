@@ -34,6 +34,17 @@ class FeedSummary {
     return (t != null && t.isNotEmpty) ? t : url;
   }
 
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'url': url,
+      'title': title,
+      'site_url': siteUrl,
+      'last_fetched_at': lastFetchedAt?.toIso8601String(),
+      'failure_count': failureCount,
+    };
+  }
+
   factory FeedSummary.fromJson(Map<String, dynamic> json) {
     return FeedSummary(
       id: json['id'] as String,
@@ -71,6 +82,18 @@ class SubscriptionItem {
     return feed.displayTitle;
   }
 
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'feed_id': feedId,
+      'custom_title': customTitle,
+      'category': category,
+      'auto_archive_enabled': autoArchiveEnabled,
+      'created_at': createdAt.toIso8601String(),
+      'feed': feed.toJson(),
+    };
+  }
+
   factory SubscriptionItem.fromJson(Map<String, dynamic> json) {
     return SubscriptionItem(
       id: json['id'] as String,
@@ -100,6 +123,19 @@ class NicheSummary {
   final bool isOwner;
   final String? ownerDisplayName;
   final List<FeedSummary> resolvedFeeds;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'name': name,
+      'description': description,
+      'is_owner': isOwner,
+      'owner_display_name': ownerDisplayName,
+      'resolved_feeds': resolvedFeeds
+          .map((f) => f.toJson())
+          .toList(growable: false),
+    };
+  }
 
   factory NicheSummary.fromJson(Map<String, dynamic> json) {
     final rawFeeds =
@@ -172,6 +208,25 @@ class EntryItem {
     );
   }
 
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'feed_id': feedId,
+      'feed_title': feedTitle,
+      'guid': guid,
+      'title': title,
+      'url': url,
+      'author': author,
+      'content_html': contentHtml,
+      'content_text': contentText,
+      'tags': tags,
+      'published_at': publishedAt.toIso8601String(),
+      'created_at': createdAt.toIso8601String(),
+      'is_read': isRead,
+      'is_starred': isStarred,
+    };
+  }
+
   factory EntryItem.fromJson(Map<String, dynamic> json) {
     final rawTags = json['tags'] as List<dynamic>? ?? const <dynamic>[];
     return EntryItem(
@@ -199,6 +254,10 @@ class TagCountItem {
   final String tag;
   final int count;
 
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{'tag': tag, 'count': count};
+  }
+
   factory TagCountItem.fromJson(Map<String, dynamic> json) {
     return TagCountItem(
       tag: json['tag'] as String,
@@ -219,6 +278,15 @@ class EntryStats {
   final int totalStarred;
   final Map<String, int> unreadByFeed;
   final Map<String, int> unreadByCategory;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'total_unread': totalUnread,
+      'total_starred': totalStarred,
+      'unread_by_feed': unreadByFeed,
+      'unread_by_category': unreadByCategory,
+    };
+  }
 
   factory EntryStats.fromJson(Map<String, dynamic> json) {
     return EntryStats(

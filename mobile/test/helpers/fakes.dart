@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:ulakrss/core/storage/app_preferences.dart';
 import 'package:ulakrss/core/storage/token_storage.dart';
+import 'package:ulakrss/features/reader/models/reader_typography.dart';
 
 class InMemoryTokenStorage implements TokenStorage {
   AuthMode? authMode;
@@ -54,10 +55,15 @@ class InMemoryTokenStorage implements TokenStorage {
 }
 
 class InMemoryAppPreferences implements AppPreferences {
-  InMemoryAppPreferences({this.serverUrl, this.themeMode = ThemeMode.system});
+  InMemoryAppPreferences({
+    this.serverUrl,
+    this.themeMode = ThemeMode.system,
+    this.readerTypography = const ReaderTypography(),
+  });
 
   String? serverUrl;
   ThemeMode themeMode;
+  ReaderTypography readerTypography;
 
   @override
   Future<String?> readServerUrl() async => serverUrl;
@@ -73,6 +79,14 @@ class InMemoryAppPreferences implements AppPreferences {
 
   @override
   Future<void> saveThemeMode(ThemeMode mode) async => themeMode = mode;
+
+  @override
+  Future<ReaderTypography> readReaderTypography() async => readerTypography;
+
+  @override
+  Future<void> saveReaderTypography(ReaderTypography typography) async {
+    readerTypography = typography;
+  }
 }
 
 typedef MockHandler = Future<ResponseBody> Function(RequestOptions options);
