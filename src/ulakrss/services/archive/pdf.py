@@ -115,7 +115,9 @@ def build_ssrf_safe_url_fetcher(
                         return {
                             "string": b"".join(chunks),
                             "mime_type": mime_type or "application/octet-stream",
+                            "content_type": content_type,
                             "encoding": response.encoding,
+                            "status_code": response.status_code,
                             "redirected_url": str(response.request.url),
                         }
                 finally:
@@ -127,6 +129,72 @@ def build_ssrf_safe_url_fetcher(
                 http_client.close()
 
     return _fetcher
+
+
+class SSRFSafeWeasyPrintURLFetcher:
+    """WeasyPrint 70+ URLFetcher adapter returning URLFetcherResponse via SSRF-safe httpx."""
+
+    def __init__(
+        self,
+        raw_fetcher: Callable[..., dict[str, Any]],
+        *,
+        fail_on_errors: bool = False,
+    ) -> None:
+        self._raw_fetcher = raw_fetcher
+        self._fail_on_errors = fail_on_errors
+
+    def fetch(
+        self,
+        url: str,
+        headers: dict[str, str] | None = None,
+    ) -> Any:
+        from weasyprint.urls import URLFetcherResponse
+
+        resource = self._raw_fetcher(url, http_headers=headers)
+        content_type = (
+            resource.get("content_type")
+            or resource.get("mime_type")
+            or "application/octet-stream"
+        )
+        if ";" not in content_type and resource.get("encoding"):
+            content_type = f"{content_type}; charset={resource['encoding']}"
+        return URLFetcherResponse(
+            url=resource["redirected_url"],
+            body=resource["string"],
+            headers={"Content-Type": content_type},
+            status=int(resource.get("status_code") or 200),
+        )
+
+    def __call__(
+        self,
+        url: str,
+        headers: dict[str, str] | None = None,
+    ) -> Any:
+        return self.fetch(url, headers=headers)
+
+
+def build_weasyprint_url_fetcher(
+    *,
+    timeout_seconds: float = 15.0,
+    max_redirects: int = 5,
+    max_bytes: int = 10 * 1024 * 1024,
+    user_agent: str = "UlakRSS/0.1",
+    client: httpx.Client | None = None,
+    validator: SyncValidator = validate_url_sync,
+    resolver: SyncResolverFn | None = None,
+    fail_on_errors: bool = False,
+) -> SSRFSafeWeasyPrintURLFetcher:
+    """Build a WeasyPrint 70+ URLFetcher adapter enforcing SSRF-safe IP pinning."""
+    raw_fetcher = build_ssrf_safe_url_fetcher(
+        timeout_seconds=timeout_seconds,
+        max_redirects=max_redirects,
+        max_bytes=max_bytes,
+        user_agent=user_agent,
+        client=client,
+        validator=validator,
+        resolver=resolver,
+    )
+    return SSRFSafeWeasyPrintURLFetcher(raw_fetcher, fail_on_errors=fail_on_errors)
 
 
 def build_entry_archive_html(entry: Entry) -> str:
@@ -177,13 +245,6 @@ class WeasyPrintRenderer:
         self._settings = settings or get_settings()
 
     async def render_entry_pdf(self, entry: Entry) -> bytes:
-        fetcher = build_ssrf_safe_url_fetcher(
-            timeout_seconds=self._settings.http_timeout_seconds,
-            max_redirects=self._settings.http_max_redirects,
-            max_bytes=self._settings.http_max_response_bytes,
-            user_agent=self._settings.http_user_agent,
-        )
-
         def _render_sync() -> bytes:
             try:
                 import weasyprint
@@ -192,32 +253,46 @@ class WeasyPrintRenderer:
                     f"WeasyPrint native libraries are unavailable on this host: {exc}"
                 ) from exc
 
-            # Attempt to fetch and render the live article URL via SSRF-safe fetcher;
-            # fall back to the sanitized RSS HTML document if live fetch is unavailable.
-            if entry.url:
-                try:
-                    fetched = fetcher(entry.url)
-                    if fetched.get("mime_type") in {"text/html", "application/xhtml+xml"}:
-                        doc = weasyprint.HTML(
-                            string=fetched["string"],
-                            base_url=fetched["redirected_url"],
-                            url_fetcher=fetcher,
-                        )
-                        return bytes(doc.write_pdf())
-                except (SSRFBlockedError, ResponseTooLargeError, httpx.HTTPError):
-                    pass
+            with httpx.Client(
+                timeout=httpx.Timeout(self._settings.http_timeout_seconds),
+                follow_redirects=False,
+                transport=SSRFSyncHTTPTransport(),
+            ) as http_client:
+                raw_fetcher = build_ssrf_safe_url_fetcher(
+                    timeout_seconds=self._settings.http_timeout_seconds,
+                    max_redirects=self._settings.http_max_redirects,
+                    max_bytes=self._settings.http_max_response_bytes,
+                    user_agent=self._settings.http_user_agent,
+                    client=http_client,
+                )
+                weasyprint_fetcher = SSRFSafeWeasyPrintURLFetcher(raw_fetcher)
 
-            html_doc = build_entry_archive_html(entry)
-            base_url = (
-                entry.url
-                if entry.url and entry.url.startswith(("http://", "https://"))
-                else None
-            )
-            doc = weasyprint.HTML(
-                string=html_doc,
-                base_url=base_url,
-                url_fetcher=fetcher,
-            )
-            return bytes(doc.write_pdf())
+                # Attempt to fetch and render the live article URL via SSRF-safe fetcher;
+                # fall back to the sanitized RSS HTML document if live fetch is unavailable.
+                if entry.url:
+                    try:
+                        fetched = raw_fetcher(entry.url)
+                        if fetched.get("mime_type") in {"text/html", "application/xhtml+xml"}:
+                            doc = weasyprint.HTML(
+                                string=fetched["string"],
+                                base_url=fetched["redirected_url"],
+                                url_fetcher=weasyprint_fetcher,
+                            )
+                            return bytes(doc.write_pdf())
+                    except (SSRFBlockedError, ResponseTooLargeError, httpx.HTTPError):
+                        pass
+
+                html_doc = build_entry_archive_html(entry)
+                base_url = (
+                    entry.url
+                    if entry.url and entry.url.startswith(("http://", "https://"))
+                    else None
+                )
+                doc = weasyprint.HTML(
+                    string=html_doc,
+                    base_url=base_url,
+                    url_fetcher=weasyprint_fetcher,
+                )
+                return bytes(doc.write_pdf())
 
         return await asyncio.to_thread(_render_sync)

@@ -18,7 +18,11 @@ from ulakrss.config import Settings
 from ulakrss.core.ssrf import SSRFBlockedError
 from ulakrss.db.models import Entry, EntryArchive, Feed, Subscription, User
 from ulakrss.db.session import DatabaseManager
-from ulakrss.services.archive.pdf import build_entry_archive_html, build_ssrf_safe_url_fetcher
+from ulakrss.services.archive.pdf import (
+    build_entry_archive_html,
+    build_ssrf_safe_url_fetcher,
+    build_weasyprint_url_fetcher,
+)
 from ulakrss.services.archive.storage import (
     FilesystemStorageBackend,
     S3StorageBackend,
@@ -127,6 +131,97 @@ def test_weasyprint_ssrf_url_fetcher_blocks_file_private_and_metadata_redirects(
         assert result["mime_type"] == "text/html"
         assert b"Article" in result["string"]
         assert result["redirected_url"] == "https://news.example.com/article"
+
+
+def test_weasyprint_url_fetcher_returns_url_fetcher_response_and_handles_subresource_errors() -> None:
+    from weasyprint.urls import URLFetcherResponse, URLFetchingError, fetch, select_source
+
+    def fake_validator(url: str) -> list[str]:
+        if url.startswith("file://") or "127.0.0.1" in url:
+            raise SSRFBlockedError(f"Blocked: {url}")
+        return ["93.184.216.34"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/style.css":
+            return httpx.Response(
+                200,
+                content=b"body { color: #111; }",
+                headers={"Content-Type": "text/css; charset=utf-8"},
+            )
+        return httpx.Response(404, content=b"Not Found")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as sync_client:
+        wp_fetcher = build_weasyprint_url_fetcher(client=sync_client, validator=fake_validator)
+
+        with fetch(wp_fetcher, "https://news.example.com/style.css") as res:
+            assert isinstance(res, URLFetcherResponse)
+            assert res.content_type == "text/css"
+            assert res.charset == "utf-8"
+            assert res.read() == b"body { color: #111; }"
+            assert res.url == "https://news.example.com/style.css"
+
+        with select_source(
+            url="https://news.example.com/style.css",
+            url_fetcher=wp_fetcher,
+            check_css_mime_type=True,
+        ) as (file_obj, base_url, encoding, mime_type):
+            assert base_url == "https://news.example.com/style.css"
+            assert encoding == "utf-8"
+            assert mime_type == "text/css"
+            assert file_obj.read() == b"body { color: #111; }"
+
+        for failing_url in (
+            "https://news.example.com/missing.css",
+            "file:///etc/passwd",
+            "http://127.0.0.1/secret",
+        ):
+            with pytest.raises(URLFetchingError):
+                with fetch(wp_fetcher, failing_url):
+                    pass
+
+
+def test_weasyprint_html_renders_pdf_with_external_css_and_blocked_subresources() -> None:
+    try:
+        import weasyprint
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"WeasyPrint native libraries unavailable: {exc}")
+
+    blocked_urls: list[str] = []
+
+    def fake_validator(url: str) -> list[str]:
+        if url.startswith("file://") or "127.0.0.1" in url:
+            blocked_urls.append(url)
+            raise SSRFBlockedError(f"Blocked: {url}")
+        return ["93.184.216.34"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/style.css":
+            return httpx.Response(
+                200,
+                content=b"body { color: #222; }",
+                headers={"Content-Type": "text/css; charset=utf-8"},
+            )
+        return httpx.Response(404, content=b"Not Found")
+
+    html = (
+        '<html><head><link rel="stylesheet" href="https://news.example.com/style.css">'
+        "</head><body><h1>Archive Test</h1>"
+        '<img src="https://news.example.com/missing.png">'
+        '<img src="file:///etc/passwd">'
+        '<img src="http://127.0.0.1/admin">'
+        "</body></html>"
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as sync_client:
+        wp_fetcher = build_weasyprint_url_fetcher(client=sync_client, validator=fake_validator)
+        pdf_bytes = weasyprint.HTML(
+            string=html,
+            base_url="https://news.example.com/",
+            url_fetcher=wp_fetcher,
+        ).write_pdf()
+
+    assert bytes(pdf_bytes).startswith(b"%PDF-")
+    assert "file:///etc/passwd" in blocked_urls
+    assert "http://127.0.0.1/admin" in blocked_urls
 
 
 async def test_auto_archive_deduplication_worker_and_download_api(
