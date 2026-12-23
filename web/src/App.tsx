@@ -324,14 +324,14 @@ export function App() {
       <Sidebar collapsible="icon">
         <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-4 py-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2" title="UlakRSS 1.1.0-beta.1">
+            <div className="flex items-center gap-2" title="UlakRSS 1.1.0-beta.2">
               <BrandLogo variant="mark" className="size-8 shrink-0" />
               <div className="flex items-center group-data-[collapsible=icon]:hidden">
                 <span className="text-sm font-bold tracking-tight">
                   Ulak<span className="text-[#FA5A05]">RSS</span>
                 </span>
                 <Badge variant="outline" className="ml-2 text-[10px]">
-                  1.1.0-beta.1
+                  1.1.0-beta.2
                 </Badge>
               </div>
             </div>

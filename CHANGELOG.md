@@ -4,6 +4,15 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0-beta.2] - 2026-12-24
+
+### Fixed
+- **LLM Digest Malformed Citation UUID Repair:** Added pre-validation normalization in `LiteLLMClient.generate_digest()` to repair uniquely matchable LLM UUID typos (e.g., dropped leading hex character like `b84504c-...`), drop unrecoverable or ambiguous IDs, normalize `null` list fields, and truncate overlong `headline`/`heading` strings instead of failing snapshot validation; added verbatim 36-char UUID guidance to `DASHBOARD_SYSTEM_PROMPT` (#62).
+- **Web UI Combobox / Dropdown Text Clipping:** Fixed Radix `ScrollArea` viewport (`max-h-[inherit]`, `[&>div]:block!`, `[&>div]:min-w-0`) and updated `Combobox`, `FeedCombobox`, and `ModelSelector` with wider responsive popovers, single-scroller `CommandList`, scrollbar spacing, and wrapped labels/descriptions (#63).
+
+### Changed
+- **Mini Icon-Only Collapsible Sidebar:** Upgraded Web UI `Sidebar` from off-canvas hide to `collapsible="icon"` (`3.5rem` rail) with centered logo mark, hidden group labels/badges when collapsed, right-side tooltips with counts on desktop collapse, and centered Logout button (#63).
+
 ## [1.1.0-beta.1] - 2026-12-23
 
 ### Added
