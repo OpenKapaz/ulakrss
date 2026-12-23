@@ -293,10 +293,17 @@ export function App() {
                   <SidebarMenuButton
                     isActive={active}
                     onClick={() => setActiveTab(item.id)}
+                    tooltip={
+                      item.count !== undefined && item.count > 0
+                        ? `${item.label} (${item.count})`
+                        : item.label
+                    }
                   >
-                    <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex min-w-0 items-center gap-2.5 group-data-[collapsible=icon]:gap-0">
                       <Icon className="size-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate group-data-[collapsible=icon]:hidden">
+                        {item.label}
+                      </span>
                     </span>
                     {item.count !== undefined && item.count > 0 && (
                       <SidebarMenuBadge>{item.count}</SidebarMenuBadge>
@@ -314,12 +321,12 @@ export function App() {
   return (
     <SidebarProvider>
       <Toaster theme={dark ? "dark" : "light"} richColors position="bottom-right" />
-      <Sidebar collapsible="offcanvas">
-        <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-4 py-0">
+      <Sidebar collapsible="icon">
+        <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-4 py-0 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2" title="UlakRSS 1.1.0-beta.1">
               <BrandLogo variant="mark" className="size-8 shrink-0" />
-              <div className="flex items-center">
+              <div className="flex items-center group-data-[collapsible=icon]:hidden">
                 <span className="text-sm font-bold tracking-tight">
                   Ulak<span className="text-[#FA5A05]">RSS</span>
                 </span>
@@ -340,13 +347,19 @@ export function App() {
         </SidebarContent>
 
         <SidebarSeparator />
-        <SidebarFooter className="p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+        <SidebarFooter className="p-3 group-data-[collapsible=icon]:px-2">
+          <div className="flex items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
+            <div className="min-w-0 group-data-[collapsible=icon]:hidden">
               <p className="truncate text-xs font-medium">{user.display_name ?? "User"}</p>
               <p className="truncate text-[11px] text-muted-foreground">{user.email ?? user.role}</p>
             </div>
-            <Button size="icon" variant="ghost" onClick={handleLogout} aria-label="Logout">
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={handleLogout}
+              aria-label="Logout"
+              title={`Logout (${user.display_name ?? user.email ?? "User"})`}
+            >
               <LogOut className="size-4" />
             </Button>
           </div>
