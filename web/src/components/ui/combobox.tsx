@@ -77,14 +77,18 @@ export function Combobox({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className={cn("w-[var(--radix-popover-trigger-width)] min-w-[220px] p-0", contentClassName)}
+        collisionPadding={12}
+        className={cn(
+          "w-auto min-w-[max(var(--radix-popover-trigger-width),280px)] max-w-[min(26rem,calc(100vw-2rem))] p-0",
+          contentClassName,
+        )}
       >
         <Command>
           {searchable && <CommandInput placeholder={searchPlaceholder} className="h-8 text-xs" />}
-          <CommandList>
+          <CommandList className="max-h-none overflow-hidden">
             <ScrollArea className="max-h-60">
               <CommandEmpty>{emptyText}</CommandEmpty>
-              <CommandGroup>
+              <CommandGroup className="pr-2.5">
                 {options.map((opt) => {
                   const isSelected = opt.value === value;
                   return (
@@ -97,18 +101,18 @@ export function Combobox({
                         onValueChange(opt.value);
                         setOpen(false);
                       }}
-                      className="text-xs"
+                      className="items-start gap-2 text-xs"
                     >
                       <Check
                         className={cn(
-                          "size-3.5 shrink-0",
+                          "mt-0.5 size-3.5 shrink-0",
                           isSelected ? "opacity-100" : "opacity-0",
                         )}
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate">{opt.label}</div>
+                      <div className="min-w-0 flex-1" title={opt.label}>
+                        <div className="whitespace-normal break-words leading-snug">{opt.label}</div>
                         {opt.description && (
-                          <div className="truncate text-[11px] text-muted-foreground">
+                          <div className="whitespace-normal break-words text-[11px] leading-snug text-muted-foreground">
                             {opt.description}
                           </div>
                         )}

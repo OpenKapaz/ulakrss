@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "ulakrss_sidebar_open";
 const SIDEBAR_WIDTH = "16rem";
+const SIDEBAR_WIDTH_ICON = "3.5rem";
 const SIDEBAR_MOBILE_BREAKPOINT = 768;
 
 type SidebarContextValue = {
@@ -122,7 +123,13 @@ const SidebarProvider = React.forwardRef<HTMLDivElement, SidebarProviderProps>(
           <div
             ref={ref}
             data-slot="sidebar-wrapper"
-            style={{ "--sidebar-width": SIDEBAR_WIDTH, ...style } as React.CSSProperties}
+            style={
+              {
+                "--sidebar-width": SIDEBAR_WIDTH,
+                "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
+                ...style,
+              } as React.CSSProperties
+            }
             className={cn("group/sidebar-wrapper flex min-h-screen w-full", className)}
             {...props}
           >
@@ -137,7 +144,7 @@ SidebarProvider.displayName = "SidebarProvider";
 
 interface SidebarProps extends React.ComponentProps<"div"> {
   side?: "left" | "right";
-  collapsible?: "offcanvas" | "none";
+  collapsible?: "offcanvas" | "icon" | "none";
 }
 
 const Sidebar = React.forwardRef<HTMLDivElement, SidebarProps>(
@@ -188,7 +195,8 @@ const Sidebar = React.forwardRef<HTMLDivElement, SidebarProps>(
         <div
           className={cn(
             "relative h-screen w-[var(--sidebar-width)] shrink-0 bg-transparent transition-[width] duration-200 ease-linear",
-            state === "collapsed" && "w-0",
+            state === "collapsed" && collapsible === "offcanvas" && "w-0",
+            state === "collapsed" && collapsible === "icon" && "w-[var(--sidebar-width-icon)]",
           )}
         />
         <aside
@@ -197,8 +205,17 @@ const Sidebar = React.forwardRef<HTMLDivElement, SidebarProps>(
             side === "left"
               ? "left-0 border-r border-sidebar-border"
               : "right-0 border-l border-sidebar-border",
-            side === "left" && state === "collapsed" && "left-[calc(var(--sidebar-width)*-1)]",
-            side === "right" && state === "collapsed" && "right-[calc(var(--sidebar-width)*-1)]",
+            side === "left" &&
+              state === "collapsed" &&
+              collapsible === "offcanvas" &&
+              "left-[calc(var(--sidebar-width)*-1)]",
+            side === "right" &&
+              state === "collapsed" &&
+              collapsible === "offcanvas" &&
+              "right-[calc(var(--sidebar-width)*-1)]",
+            state === "collapsed" &&
+              collapsible === "icon" &&
+              "w-[var(--sidebar-width-icon)] overflow-hidden",
             className,
           )}
           {...props}
@@ -287,17 +304,29 @@ const SidebarSeparator = ({
 );
 
 const SidebarContent = ({ className, ...props }: React.ComponentProps<"div">) => (
-  <div className={cn("flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2", className)} {...props} />
+  <div
+    className={cn(
+      "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden p-2 group-data-[collapsible=icon]:px-1.5",
+      className,
+    )}
+    {...props}
+  />
 );
 
 const SidebarGroup = ({ className, ...props }: React.ComponentProps<"div">) => (
-  <div className={cn("relative flex w-full min-w-0 flex-col gap-1 px-1 py-1", className)} {...props} />
+  <div
+    className={cn(
+      "relative flex w-full min-w-0 flex-col gap-1 px-1 py-1 group-data-[collapsible=icon]:px-0",
+      className,
+    )}
+    {...props}
+  />
 );
 
 const SidebarGroupLabel = ({ className, ...props }: React.ComponentProps<"div">) => (
   <div
     className={cn(
-      "text-muted-foreground flex h-7 shrink-0 items-center px-2 text-[11px] font-semibold tracking-wider uppercase",
+      "text-muted-foreground flex h-7 shrink-0 items-center px-2 text-[11px] font-semibold tracking-wider uppercase group-data-[collapsible=icon]:hidden",
       className,
     )}
     {...props}
@@ -324,13 +353,14 @@ interface SidebarMenuButtonProps extends React.ComponentProps<"button"> {
 
 const SidebarMenuButton = React.forwardRef<HTMLButtonElement, SidebarMenuButtonProps>(
   ({ asChild = false, isActive = false, tooltip, className, ...props }, ref) => {
+    const { state, isMobile } = useSidebar();
     const Comp = asChild ? Slot : "button";
     const button = (
       <Comp
         ref={ref}
         data-active={isActive}
         className={cn(
-          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium whitespace-nowrap transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium whitespace-nowrap transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0",
           isActive
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
@@ -340,7 +370,7 @@ const SidebarMenuButton = React.forwardRef<HTMLButtonElement, SidebarMenuButtonP
       />
     );
 
-    if (!tooltip) return button;
+    if (!tooltip || state !== "collapsed" || isMobile) return button;
     return (
       <Tooltip>
         <TooltipTrigger asChild>{button}</TooltipTrigger>
@@ -354,7 +384,7 @@ SidebarMenuButton.displayName = "SidebarMenuButton";
 const SidebarMenuBadge = ({ className, ...props }: React.ComponentProps<"span">) => (
   <span
     className={cn(
-      "bg-secondary text-secondary-foreground inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-medium tabular-nums",
+      "bg-secondary text-secondary-foreground inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-medium tabular-nums group-data-[collapsible=icon]:hidden",
       className,
     )}
     {...props}

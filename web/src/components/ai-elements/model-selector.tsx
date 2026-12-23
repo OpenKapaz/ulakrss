@@ -40,7 +40,8 @@ const ModelSelectorContent = React.forwardRef<
     ref={ref}
     align={align}
     side="top"
-    className={cn("w-72 p-0", className)}
+    collisionPadding={12}
+    className={cn("w-auto min-w-[18rem] max-w-[min(26rem,calc(100vw-2rem))] p-0", className)}
     {...props}
   >
     <Command>{children}</Command>
@@ -61,7 +62,7 @@ const ModelSelectorList = ({
   children,
   ...props
 }: React.ComponentProps<typeof CommandList>) => (
-  <CommandList className={cn("max-h-64", className)} {...props}>
+  <CommandList className={cn("max-h-none overflow-hidden", className)} {...props}>
     <ScrollArea className="max-h-64">{children}</ScrollArea>
   </CommandList>
 );
@@ -71,7 +72,7 @@ const ModelSelectorGroup = CommandGroup;
 const ModelSelectorItem = CommandItem;
 
 const ModelSelectorName = ({ className, ...props }: React.ComponentProps<"span">) => (
-  <span className={cn("min-w-0 flex-1 truncate", className)} {...props} />
+  <span className={cn("min-w-0 flex-1 whitespace-normal break-words", className)} {...props} />
 );
 
 export {

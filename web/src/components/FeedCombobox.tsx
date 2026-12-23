@@ -69,7 +69,8 @@ export function FeedCombobox({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-0"
+          collisionPadding={12}
+          className="w-auto min-w-[max(var(--radix-popover-trigger-width),300px)] max-w-[min(28rem,calc(100vw-2rem))] p-0"
         >
           <Command>
             <div className="flex items-center">
@@ -89,10 +90,10 @@ export function FeedCombobox({
                 </button>
               )}
             </div>
-            <CommandList>
-              <ScrollArea className="max-h-56">
+            <CommandList className="max-h-none overflow-hidden">
+              <ScrollArea className="max-h-60">
                 <CommandEmpty>{emptyLabel}</CommandEmpty>
-                <CommandGroup>
+                <CommandGroup className="pr-2.5">
                   {subscriptions.map((sub) => {
                     const selected = selectedFeedIds.includes(sub.feed_id);
                     const label = sub.custom_title ?? sub.feed.title ?? sub.feed.url;
@@ -102,17 +103,22 @@ export function FeedCombobox({
                         value={sub.feed_id}
                         keywords={[label, sub.feed.url, sub.category ?? ""]}
                         onSelect={() => toggleFeed(sub.feed_id)}
-                        className="text-xs"
+                        className="items-start gap-2 text-xs"
                       >
                         <Check
                           className={cn(
-                            "size-3.5 shrink-0",
+                            "mt-0.5 size-3.5 shrink-0",
                             selected ? "opacity-100" : "opacity-0",
                           )}
                         />
-                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                        <span
+                          className="min-w-0 flex-1 whitespace-normal break-words leading-snug"
+                          title={label}
+                        >
+                          {label}
+                        </span>
                         {sub.category && (
-                          <Badge variant="outline" className="shrink-0 text-[10px]">
+                          <Badge variant="outline" className="mt-0.5 shrink-0 text-[10px]">
                             {sub.category}
                           </Badge>
                         )}
