@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
 import litellm
@@ -25,6 +26,11 @@ from ulakrss.core.ssrf import (
 from ulakrss.schemas.ai import DashboardDigest
 
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
+_UUID_PATTERN = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+_UUID_RE = re.compile(_UUID_PATTERN)
+_ENTRY_ID_ATTR_RE = re.compile(rf'entry_id="({_UUID_PATTERN})"')
+_CITATIONS_BRACKET_RE = re.compile(r"\[citations:\s*([^\]]+)\]")
+_HEX_ONLY_RE = re.compile(r"^[0-9a-fA-F\-\s]+$")
 _LITELLM_SSRF_GUARD_INSTALLED = False
 _OPENAI_V1_PROVIDERS = frozenset(
     {"openai", "openai_compatible", "vllm", "litellm", "groq", "deepseek", "xai"}
@@ -116,6 +122,183 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         raise LLMServiceError("LLM digest output must be a JSON object.")
     return parsed
+
+
+def _extract_prompt_uuids(user_prompt: str) -> set[UUID]:
+    """Extract valid candidate entry UUIDs from structured tags in the prompt."""
+    found: set[UUID] = set()
+    for raw in _ENTRY_ID_ATTR_RE.findall(user_prompt):
+        found.add(UUID(raw))
+    for block in _CITATIONS_BRACKET_RE.findall(user_prompt):
+        for raw in _UUID_RE.findall(block):
+            found.add(UUID(raw))
+    if found:
+        return found
+    return {UUID(raw) for raw in _UUID_RE.findall(user_prompt)}
+
+
+def _bounded_levenshtein(a: str, b: str, *, max_dist: int = 3) -> int | None:
+    """Compute Levenshtein distance up to max_dist, returning None if exceeded."""
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > max_dist:
+        return None
+    if len(a) < len(b):
+        a, b = b, a
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        curr = [i]
+        row_min = i
+        for j, cb in enumerate(b, start=1):
+            cost = 0 if ca == cb else 1
+            val = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            curr.append(val)
+            if val < row_min:
+                row_min = val
+        if row_min > max_dist:
+            return None
+        prev = curr
+    return prev[-1] if prev[-1] <= max_dist else None
+
+
+def _match_candidate_uuid(
+    raw_hex: str,
+    candidate_ids: set[UUID],
+    *,
+    max_dist: int = 3,
+) -> UUID | None:
+    """Find a unique candidate UUID matching raw_hex via edit distance or prefix."""
+    if not candidate_ids:
+        return None
+    if len(raw_hex) >= 28:
+        best_id: UUID | None = None
+        best_dist = max_dist + 1
+        tied = False
+        for cand in candidate_ids:
+            dist = _bounded_levenshtein(raw_hex, cand.hex, max_dist=max_dist)
+            if dist is None:
+                continue
+            if dist < best_dist:
+                best_dist = dist
+                best_id = cand
+                tied = False
+            elif dist == best_dist:
+                tied = True
+        return None if tied else best_id
+    if 8 <= len(raw_hex) < 28:
+        matches = [cand for cand in candidate_ids if cand.hex.startswith(raw_hex)]
+        return matches[0] if len(matches) == 1 else None
+    return None
+
+
+def _coerce_or_repair_uuid(raw: Any, candidate_ids: set[UUID]) -> str | None:
+    """Normalize a UUID value, repairing small LLM typos when uniquely matchable."""
+    if isinstance(raw, UUID):
+        return str(raw)
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().strip("[]<>\"' ")
+    if not cleaned:
+        return None
+    try:
+        uid = UUID(cleaned)
+    except ValueError:
+        if candidate_ids and _HEX_ONLY_RE.match(cleaned):
+            raw_hex = re.sub(r"[^0-9a-f]", "", cleaned.lower())
+            repaired = _match_candidate_uuid(raw_hex, candidate_ids, max_dist=3)
+            if repaired is not None:
+                return str(repaired)
+        return None
+
+    if not candidate_ids or uid in candidate_ids:
+        return str(uid)
+    repaired = _match_candidate_uuid(uid.hex, candidate_ids, max_dist=2)
+    return str(repaired) if repaired is not None else str(uid)
+
+
+def _truncate_text(text: str, max_len: int) -> str:
+    cleaned = text.strip()
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max_len - 3].rstrip() + "..."
+
+
+def _normalize_raw_digest_payload(
+    data: dict[str, Any],
+    *,
+    candidate_ids: set[UUID] | None = None,
+) -> dict[str, Any]:
+    """Repair or drop malformed LLM UUIDs and normalize digest fields before validation."""
+    out = dict(data)
+    cands = candidate_ids or set()
+
+    if isinstance(out.get("headline"), str):
+        out["headline"] = _truncate_text(out["headline"], 512)
+
+    raw_sections = out.get("sections")
+    if raw_sections is None:
+        out["sections"] = []
+    elif isinstance(raw_sections, list):
+        cleaned_sections: list[dict[str, Any]] = []
+        for sec in raw_sections:
+            if not isinstance(sec, dict):
+                continue
+            sec_copy = dict(sec)
+            if isinstance(sec_copy.get("heading"), str):
+                sec_copy["heading"] = _truncate_text(sec_copy["heading"], 256)
+            if isinstance(sec_copy.get("summary"), str):
+                sec_copy["summary"] = sec_copy["summary"].strip()
+            raw_ids = sec_copy.get("citation_entry_ids")
+            if raw_ids is None:
+                id_items: list[Any] = []
+            elif isinstance(raw_ids, (str, UUID)):
+                id_items = [raw_ids]
+            elif isinstance(raw_ids, list):
+                id_items = raw_ids
+            else:
+                id_items = []
+            repaired_ids: list[str] = []
+            seen_ids: set[str] = set()
+            for item in id_items:
+                coerced = _coerce_or_repair_uuid(item, cands)
+                if coerced is not None and coerced not in seen_ids:
+                    seen_ids.add(coerced)
+                    repaired_ids.append(coerced)
+            sec_copy["citation_entry_ids"] = repaired_ids
+            cleaned_sections.append(sec_copy)
+        out["sections"] = cleaned_sections
+
+    raw_takeaways = out.get("key_takeaways")
+    if raw_takeaways is None:
+        out["key_takeaways"] = []
+    elif isinstance(raw_takeaways, list):
+        out["key_takeaways"] = [
+            str(item).strip() for item in raw_takeaways if item is not None and str(item).strip()
+        ]
+
+    raw_citations = out.get("citations")
+    if raw_citations is None:
+        out["citations"] = []
+    elif isinstance(raw_citations, list):
+        cleaned_citations: list[dict[str, Any]] = []
+        for cit in raw_citations:
+            if not isinstance(cit, dict):
+                continue
+            entry_id = _coerce_or_repair_uuid(cit.get("entry_id"), cands)
+            if entry_id is None:
+                continue
+            raw_url = cit.get("url")
+            url = raw_url.strip() if isinstance(raw_url, str) and raw_url.strip() else None
+            cleaned_citations.append(
+                {
+                    "entry_id": entry_id,
+                    "title": str(cit.get("title") or ""),
+                    "url": url,
+                }
+            )
+        out["citations"] = cleaned_citations
+
+    return out
 
 
 class LLMClient(Protocol):
@@ -218,8 +401,10 @@ class LiteLLMClient:
             raise LLMServiceError("LLM response contained empty content.")
 
         data = _extract_json_object(content)
+        candidate_ids = _extract_prompt_uuids(user_prompt)
+        normalized = _normalize_raw_digest_payload(data, candidate_ids=candidate_ids)
         try:
-            digest = DashboardDigest.model_validate(data)
+            digest = DashboardDigest.model_validate(normalized)
         except Exception as exc:
             raise LLMServiceError(f"LLM digest failed schema validation: {exc}") from exc
 
