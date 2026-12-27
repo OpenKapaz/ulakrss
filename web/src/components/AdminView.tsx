@@ -7,6 +7,7 @@ import {
   Database,
   Layers,
   Loader2,
+  Pencil,
   PlugZap,
   Plus,
   RefreshCw,
@@ -45,6 +46,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Combobox } from "@/components/ui/combobox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -97,6 +106,17 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
   const [globalTestResults, setGlobalTestResults] = useState<Record<string, AIConfigTestResult>>(
     {},
   );
+
+  // Edit Global AI Provider dialog state
+  const [editingGlobalAI, setEditingGlobalAI] = useState<GlobalAIConfig | null>(null);
+  const [editGaName, setEditGaName] = useState("");
+  const [editGaProvider, setEditGaProvider] = useState("openai");
+  const [editGaModel, setEditGaModel] = useState("");
+  const [editGaBaseUrl, setEditGaBaseUrl] = useState("");
+  const [editGaApiKey, setEditGaApiKey] = useState("");
+  const [editGaClearApiKey, setEditGaClearApiKey] = useState(false);
+  const [editGaIsDefault, setEditGaIsDefault] = useState(false);
+  const [savingEditGlobalAI, setSavingEditGlobalAI] = useState(false);
 
   // Global AI & Tagging Policy form
   const [polDefaultCfgId, setPolDefaultCfgId] = useState("");
@@ -259,6 +279,66 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
       onNotice(`Set ${cfg.name} as default global AI provider.`);
     } catch (err) {
       onNotice((err as Error).message);
+    }
+  }
+
+  function openEditGlobalAI(cfg: GlobalAIConfig) {
+    setEditGaName(cfg.name);
+    setEditGaProvider(cfg.provider);
+    setEditGaModel(cfg.model_name);
+    setEditGaBaseUrl(cfg.base_url ?? "");
+    setEditGaApiKey("");
+    setEditGaClearApiKey(false);
+    setEditGaIsDefault(cfg.is_default);
+    setEditingGlobalAI(cfg);
+  }
+
+  async function handleUpdateGlobalAI(e: FormEvent) {
+    e.preventDefault();
+    if (!editingGlobalAI) return;
+    setSavingEditGlobalAI(true);
+    try {
+      const trimmedKey = editGaApiKey.trim();
+      const payload: {
+        name: string;
+        provider: string;
+        model_name: string;
+        base_url: string | null;
+        is_default: boolean;
+        api_key?: string | null;
+      } = {
+        name: editGaName.trim(),
+        provider: editGaProvider.trim(),
+        model_name: editGaModel.trim(),
+        base_url: editGaBaseUrl.trim() || null,
+        is_default: editGaIsDefault,
+      };
+      if (editGaClearApiKey) {
+        payload.api_key = null;
+      } else if (trimmedKey) {
+        payload.api_key = trimmedKey;
+      }
+
+      await apiClient.updateGlobalAIConfig(editingGlobalAI.id, payload);
+      setGlobalTestResults((prev) => {
+        const next = { ...prev };
+        delete next[editingGlobalAI.id];
+        return next;
+      });
+      setEditingGlobalAI(null);
+      await loadAll();
+      await onUserRefresh?.();
+      if (editGaClearApiKey) {
+        onNotice("Updated global AI provider and removed its stored API key.");
+      } else if (trimmedKey) {
+        onNotice("Updated global AI provider and rotated its encrypted API key.");
+      } else {
+        onNotice("Updated global AI provider (existing API key kept).");
+      }
+    } catch (err) {
+      onNotice((err as Error).message);
+    } finally {
+      setSavingEditGlobalAI(false);
     }
   }
 
@@ -835,6 +915,14 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                             <Button
                               size="sm"
                               variant="outline"
+                              onClick={() => openEditGlobalAI(cfg)}
+                            >
+                              <Pencil className="size-3.5" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
                               disabled={testingGlobalId === cfg.id}
                               onClick={() => handleTestGlobalAI(cfg)}
                             >
@@ -861,6 +949,135 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                 </div>
               </CardContent>
             </Card>
+
+            <Dialog
+              open={editingGlobalAI !== null}
+              onOpenChange={(open) => {
+                if (!open) setEditingGlobalAI(null);
+              }}
+            >
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Edit Global AI Provider</DialogTitle>
+                  <DialogDescription className="text-xs">
+                    Rename this provider label, change endpoint details, or rotate its encrypted
+                    API key.
+                  </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={handleUpdateGlobalAI} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ga-name">Provider Label</Label>
+                    <Input
+                      id="edit-ga-name"
+                      value={editGaName}
+                      onChange={(e) => setEditGaName(e.target.value)}
+                      placeholder="Global OpenAI"
+                      required
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-ga-provider">Provider</Label>
+                      <Combobox
+                        id="edit-ga-provider"
+                        ariaLabel="Provider"
+                        value={editGaProvider}
+                        onValueChange={setEditGaProvider}
+                        options={AI_PROVIDER_OPTIONS.map((opt) => ({
+                          value: opt.value,
+                          label: opt.label,
+                        }))}
+                        searchPlaceholder="Search providers..."
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-ga-model">Model Name</Label>
+                      <Input
+                        id="edit-ga-model"
+                        value={editGaModel}
+                        onChange={(e) => setEditGaModel(e.target.value)}
+                        placeholder="gpt-4.1-mini"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ga-base">Base URL (optional)</Label>
+                    <Input
+                      id="edit-ga-base"
+                      type="url"
+                      value={editGaBaseUrl}
+                      onChange={(e) => setEditGaBaseUrl(e.target.value)}
+                      placeholder={
+                        AI_PROVIDER_OPTIONS.find((opt) => opt.value === editGaProvider)
+                          ?.baseUrlPlaceholder ?? "https://api.openai.com/v1"
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ga-key">New API Key</Label>
+                    <Input
+                      id="edit-ga-key"
+                      type="password"
+                      autoComplete="new-password"
+                      disabled={editGaClearApiKey}
+                      value={editGaApiKey}
+                      onChange={(e) => setEditGaApiKey(e.target.value)}
+                      placeholder={
+                        editingGlobalAI?.has_api_key
+                          ? "Enter new API key (leave blank to keep current)"
+                          : "sk-..."
+                      }
+                    />
+                  </div>
+                  {editingGlobalAI?.has_api_key && (
+                    <div className="flex items-center justify-between rounded-md border bg-muted/20 px-3 py-2">
+                      <Label
+                        htmlFor="edit-ga-clear-key"
+                        className="text-xs font-normal cursor-pointer"
+                      >
+                        Remove stored API key
+                      </Label>
+                      <Switch
+                        id="edit-ga-clear-key"
+                        checked={editGaClearApiKey}
+                        onCheckedChange={(checked) => {
+                          setEditGaClearApiKey(checked);
+                          if (checked) setEditGaApiKey("");
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between rounded-md border bg-muted/20 px-3 py-2">
+                    <Label
+                      htmlFor="edit-ga-default"
+                      className="text-xs font-normal cursor-pointer"
+                    >
+                      Set as default global provider
+                    </Label>
+                    <Switch
+                      id="edit-ga-default"
+                      checked={editGaIsDefault}
+                      onCheckedChange={setEditGaIsDefault}
+                    />
+                  </div>
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setEditingGlobalAI(null)}
+                      disabled={savingEditGlobalAI}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={savingEditGlobalAI}>
+                      {savingEditGlobalAI && <Loader2 className="size-3.5 animate-spin" />}
+                      Save Changes
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
 
             <Card>
               <CardHeader>

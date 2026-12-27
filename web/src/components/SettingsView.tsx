@@ -5,6 +5,7 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  Pencil,
   PlugZap,
   Plus,
   RefreshCw,
@@ -34,6 +35,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Combobox } from "@/components/ui/combobox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -66,6 +75,16 @@ export function SettingsView({
   const [copied, setCopied] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, AIConfigTestResult>>({});
+
+  const [editingAI, setEditingAI] = useState<AIConfig | null>(null);
+  const [editAgentName, setEditAgentName] = useState("");
+  const [editProvider, setEditProvider] = useState("openai");
+  const [editModelName, setEditModelName] = useState("");
+  const [editBaseUrl, setEditBaseUrl] = useState("");
+  const [editApiKey, setEditApiKey] = useState("");
+  const [editClearApiKey, setEditClearApiKey] = useState(false);
+  const [editIsDefault, setEditIsDefault] = useState(false);
+  const [savingEditAI, setSavingEditAI] = useState(false);
 
   const [taggingSettings, setTaggingSettings] = useState<UserTaggingSettings | null>(null);
   const [tagMethod, setTagMethod] = useState<"default" | "yake" | "ai" | "both">("default");
@@ -183,6 +202,65 @@ export function SettingsView({
       onNotice(`Set "${cfg.name ?? `${cfg.provider} / ${cfg.model_name}`}" as default agent.`);
     } catch (err) {
       onNotice((err as Error).message);
+    }
+  }
+
+  function openEditAI(cfg: AIConfig) {
+    setEditAgentName(cfg.name ?? "");
+    setEditProvider(cfg.provider);
+    setEditModelName(cfg.model_name);
+    setEditBaseUrl(cfg.base_url ?? "");
+    setEditApiKey("");
+    setEditClearApiKey(false);
+    setEditIsDefault(cfg.is_default);
+    setEditingAI(cfg);
+  }
+
+  async function handleUpdateAI(e: FormEvent) {
+    e.preventDefault();
+    if (!editingAI) return;
+    setSavingEditAI(true);
+    try {
+      const trimmedKey = editApiKey.trim();
+      const payload: {
+        name: string | null;
+        provider: string;
+        model_name: string;
+        base_url: string | null;
+        is_default: boolean;
+        api_key?: string | null;
+      } = {
+        name: editAgentName.trim() || null,
+        provider: editProvider.trim(),
+        model_name: editModelName.trim(),
+        base_url: editBaseUrl.trim() || null,
+        is_default: editIsDefault,
+      };
+      if (editClearApiKey) {
+        payload.api_key = null;
+      } else if (trimmedKey) {
+        payload.api_key = trimmedKey;
+      }
+
+      await apiClient.updateAIConfig(editingAI.id, payload);
+      setTestResults((prev) => {
+        const next = { ...prev };
+        delete next[editingAI.id];
+        return next;
+      });
+      setEditingAI(null);
+      await onReload();
+      if (editClearApiKey) {
+        onNotice("Updated AI agent and removed its stored API key.");
+      } else if (trimmedKey) {
+        onNotice("Updated AI agent and rotated its encrypted API key.");
+      } else {
+        onNotice("Updated AI agent settings (existing API key kept).");
+      }
+    } catch (err) {
+      onNotice((err as Error).message);
+    } finally {
+      setSavingEditAI(false);
     }
   }
 
@@ -449,6 +527,14 @@ export function SettingsView({
                       <Button
                         size="sm"
                         variant="outline"
+                        onClick={() => openEditAI(cfg)}
+                      >
+                        <Pencil className="size-3.5" />
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
                         disabled={testingId === cfg.id}
                         onClick={() => handleTestAI(cfg.id)}
                       >
@@ -475,6 +561,133 @@ export function SettingsView({
           </div>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={editingAI !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingAI(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit AI Agent</DialogTitle>
+            <DialogDescription className="text-xs">
+              Rename this agent, adjust its provider or model, or rotate its encrypted API key.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleUpdateAI} className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-ai-name">Agent Name / Label (optional)</Label>
+              <Input
+                id="edit-ai-name"
+                value={editAgentName}
+                onChange={(e) => setEditAgentName(e.target.value)}
+                placeholder="e.g. Fast Local Qwen, Deep Analyst"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-ai-provider">Provider</Label>
+                <Combobox
+                  id="edit-ai-provider"
+                  ariaLabel="Provider"
+                  value={editProvider}
+                  onValueChange={setEditProvider}
+                  options={AI_PROVIDER_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                  searchPlaceholder="Search providers..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-ai-model">Model Name</Label>
+                <Input
+                  id="edit-ai-model"
+                  value={editModelName}
+                  onChange={(e) => setEditModelName(e.target.value)}
+                  placeholder="gpt-4.1-mini / gemini-2.5-flash"
+                  required
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-ai-base-url">Base URL (optional)</Label>
+              <Input
+                id="edit-ai-base-url"
+                type="url"
+                value={editBaseUrl}
+                onChange={(e) => setEditBaseUrl(e.target.value)}
+                placeholder={
+                  AI_PROVIDER_OPTIONS.find((opt) => opt.value === editProvider)
+                    ?.baseUrlPlaceholder ?? "https://api.openai.com/v1"
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-ai-key">API Key</Label>
+              <Input
+                id="edit-ai-key"
+                type="password"
+                autoComplete="new-password"
+                disabled={editClearApiKey}
+                value={editApiKey}
+                onChange={(e) => setEditApiKey(e.target.value)}
+                placeholder={
+                  editingAI?.has_api_key
+                    ? "Enter new API key (leave blank to keep current)"
+                    : "sk-... (optional for local Ollama)"
+                }
+              />
+            </div>
+            {editingAI?.has_api_key && (
+              <div className="flex items-center justify-between rounded-md border bg-muted/20 px-3 py-2">
+                <Label
+                  htmlFor="edit-ai-clear-key"
+                  className="text-xs font-normal cursor-pointer"
+                >
+                  Remove stored API key
+                </Label>
+                <Switch
+                  id="edit-ai-clear-key"
+                  checked={editClearApiKey}
+                  onCheckedChange={(checked) => {
+                    setEditClearApiKey(checked);
+                    if (checked) setEditApiKey("");
+                  }}
+                />
+              </div>
+            )}
+            <div className="flex items-center justify-between rounded-md border bg-muted/20 px-3 py-2">
+              <Label
+                htmlFor="edit-ai-default-switch"
+                className="text-xs font-normal cursor-pointer"
+              >
+                Set as default agent
+              </Label>
+              <Switch
+                id="edit-ai-default-switch"
+                checked={editIsDefault}
+                onCheckedChange={setEditIsDefault}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingAI(null)}
+                disabled={savingEditAI}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingEditAI}>
+                {savingEditAI && <Loader2 className="size-3.5 animate-spin" />}
+                Save Changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Card>
         <CardHeader>

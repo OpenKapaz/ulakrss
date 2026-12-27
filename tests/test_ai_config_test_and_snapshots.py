@@ -20,7 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.conftest import make_session_headers
 from ulakrss.api.v1.ai_configs import get_ai_config_llm_client
 from ulakrss.config import Settings
-from ulakrss.db.models import Dashboard, DashboardSnapshot, Entry, User
+from ulakrss.core.security import SecretBox
+from ulakrss.db.models import (
+    Dashboard,
+    DashboardSnapshot,
+    Entry,
+    GlobalAIConfig,
+    User,
+    UserAIConfig,
+)
 from ulakrss.schemas.ai import DashboardDigest, DigestCitation, DigestSection
 from ulakrss.services.ai.dashboards import _sanitize_digest_citations, resolve_user_ai_config
 from ulakrss.services.ai.llm import (
@@ -430,3 +438,118 @@ async def test_litellm_generate_digest_recovers_malformed_uuid_from_prompt(
     )
     assert digest.sections[0].citation_entry_ids == [real_id]
     assert [c.entry_id for c in digest.citations] == [real_id]
+
+
+async def test_ai_config_rename_and_api_key_rotation_user_and_admin(
+    client: httpx.AsyncClient,
+    test_settings: Settings,
+    db_session: AsyncSession,
+    alice: User,
+) -> None:
+    alice.role = "main_admin"
+    await db_session.commit()
+    headers = make_session_headers(test_settings, alice)
+    box = SecretBox.from_settings(test_settings)
+
+    # 1. User BYOK AI config: create -> rename (keep key) -> rotate key -> clear key
+    u_create = await client.post(
+        "/api/v1/ai-configs",
+        json={
+            "name": "Initial Agent",
+            "provider": "openai",
+            "model_name": "gpt-4o-mini",
+            "api_key": "sk-initial-user",
+        },
+        headers=headers,
+    )
+    assert u_create.status_code == 201
+    u_id = u_create.json()["id"]
+
+    u_rename = await client.patch(
+        f"/api/v1/ai-configs/{u_id}",
+        json={"name": "Renamed Agent"},
+        headers=headers,
+    )
+    assert u_rename.status_code == 200
+    assert u_rename.json()["name"] == "Renamed Agent"
+    assert u_rename.json()["has_api_key"] is True
+    u_row = await db_session.get(UserAIConfig, UUID(u_id))
+    assert u_row is not None and u_row.encrypted_api_key is not None
+    assert box.decrypt_secret(u_row.encrypted_api_key) == "sk-initial-user"
+
+    u_rotate = await client.patch(
+        f"/api/v1/ai-configs/{u_id}",
+        json={"api_key": "  sk-rotated-user  "},
+        headers=headers,
+    )
+    assert u_rotate.status_code == 200
+    assert u_rotate.json()["name"] == "Renamed Agent"
+    assert u_rotate.json()["has_api_key"] is True
+    await db_session.refresh(u_row)
+    assert u_row.encrypted_api_key is not None
+    assert box.decrypt_secret(u_row.encrypted_api_key) == "sk-rotated-user"
+
+    u_clear = await client.patch(
+        f"/api/v1/ai-configs/{u_id}",
+        json={"api_key": None},
+        headers=headers,
+    )
+    assert u_clear.status_code == 200
+    assert u_clear.json()["has_api_key"] is False
+    await db_session.refresh(u_row)
+    assert u_row.encrypted_api_key is None
+
+    # 2. Admin global AI config: create -> rename (keep key) -> rotate key -> clear key -> blank 422
+    g_create = await client.post(
+        "/api/v1/admin/ai-configs",
+        json={
+            "name": "Initial Global",
+            "provider": "openai",
+            "model_name": "gpt-4o",
+            "api_key": "sk-initial-global",
+        },
+        headers=headers,
+    )
+    assert g_create.status_code == 201
+    g_id = g_create.json()["id"]
+
+    g_rename = await client.patch(
+        f"/api/v1/admin/ai-configs/{g_id}",
+        json={"name": "  Renamed Global  "},
+        headers=headers,
+    )
+    assert g_rename.status_code == 200
+    assert g_rename.json()["name"] == "Renamed Global"
+    assert g_rename.json()["has_api_key"] is True
+    g_row = await db_session.get(GlobalAIConfig, UUID(g_id))
+    assert g_row is not None and g_row.encrypted_api_key is not None
+    assert box.decrypt_secret(g_row.encrypted_api_key) == "sk-initial-global"
+
+    g_rotate = await client.patch(
+        f"/api/v1/admin/ai-configs/{g_id}",
+        json={"api_key": "  sk-rotated-global  "},
+        headers=headers,
+    )
+    assert g_rotate.status_code == 200
+    assert g_rotate.json()["name"] == "Renamed Global"
+    assert g_rotate.json()["has_api_key"] is True
+    await db_session.refresh(g_row)
+    assert g_row.encrypted_api_key is not None
+    assert box.decrypt_secret(g_row.encrypted_api_key) == "sk-rotated-global"
+
+    g_clear = await client.patch(
+        f"/api/v1/admin/ai-configs/{g_id}",
+        json={"api_key": ""},
+        headers=headers,
+    )
+    assert g_clear.status_code == 200
+    assert g_clear.json()["has_api_key"] is False
+    await db_session.refresh(g_row)
+    assert g_row.encrypted_api_key is None
+
+    g_blank = await client.patch(
+        f"/api/v1/admin/ai-configs/{g_id}",
+        json={"name": "   "},
+        headers=headers,
+    )
+    assert g_blank.status_code == 422

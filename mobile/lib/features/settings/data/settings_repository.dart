@@ -28,21 +28,26 @@ class SettingsRepository {
   }
 
   Future<AiConfigItem> createAiConfig({
+    String? name,
     required String provider,
     required String modelName,
     String? baseUrl,
     String? apiKey,
+    bool? isDefault,
   }) async {
     try {
+      final label = name?.trim();
       final base = baseUrl?.trim();
       final key = apiKey?.trim();
       final resp = await _apiDio.post<Map<String, dynamic>>(
         AppConstants.aiConfigsPath,
         data: <String, dynamic>{
+          if (label != null && label.isNotEmpty) 'name': label,
           'provider': provider.trim().toLowerCase(),
           'model_name': modelName.trim(),
           if (base != null && base.isNotEmpty) 'base_url': base,
           if (key != null && key.isNotEmpty) 'api_key': key,
+          'is_default': ?isDefault,
         },
       );
       return AiConfigItem.fromJson(resp.data!);
@@ -53,22 +58,40 @@ class SettingsRepository {
 
   Future<AiConfigItem> updateAiConfig(
     String configId, {
+    String? name,
+    bool clearName = false,
     required String provider,
     required String modelName,
     String? baseUrl,
     String? apiKey,
+    bool clearApiKey = false,
+    bool? isDefault,
   }) async {
     try {
       final base = baseUrl?.trim();
       final key = apiKey?.trim();
+      final data = <String, dynamic>{
+        'provider': provider.trim().toLowerCase(),
+        'model_name': modelName.trim(),
+        'base_url': (base != null && base.isNotEmpty) ? base : null,
+      };
+      if (clearName) {
+        data['name'] = null;
+      } else if (name != null) {
+        final trimmed = name.trim();
+        data['name'] = trimmed.isEmpty ? null : trimmed;
+      }
+      if (clearApiKey) {
+        data['api_key'] = null;
+      } else if (key != null && key.isNotEmpty) {
+        data['api_key'] = key;
+      }
+      if (isDefault != null) {
+        data['is_default'] = isDefault;
+      }
       final resp = await _apiDio.patch<Map<String, dynamic>>(
         '${AppConstants.aiConfigsPath}/$configId',
-        data: <String, dynamic>{
-          'provider': provider.trim().toLowerCase(),
-          'model_name': modelName.trim(),
-          'base_url': (base != null && base.isNotEmpty) ? base : null,
-          if (key != null && key.isNotEmpty) 'api_key': key,
-        },
+        data: data,
       );
       return AiConfigItem.fromJson(resp.data!);
     } on DioException catch (err) {

@@ -3,29 +3,41 @@
 class AiConfigItem {
   const AiConfigItem({
     required this.id,
+    this.name,
     required this.provider,
     required this.modelName,
     this.baseUrl,
     this.hasApiKey = false,
+    this.isDefault = false,
     required this.createdAt,
     required this.updatedAt,
   });
 
   final String id;
+  final String? name;
   final String provider;
   final String modelName;
   final String? baseUrl;
   final bool hasApiKey;
+  final bool isDefault;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  String get displayLabel {
+    final trimmed = name?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    return '$provider/$modelName';
+  }
 
   factory AiConfigItem.fromJson(Map<String, dynamic> json) {
     return AiConfigItem(
       id: json['id'] as String,
+      name: json['name'] as String?,
       provider: (json['provider'] as String?) ?? 'openai',
       modelName: (json['model_name'] as String?) ?? '',
       baseUrl: json['base_url'] as String?,
       hasApiKey: (json['has_api_key'] as bool?) ?? false,
+      isDefault: (json['is_default'] as bool?) ?? false,
       createdAt: _parseDate(json['created_at']) ?? DateTime.now(),
       updatedAt: _parseDate(json['updated_at']) ?? DateTime.now(),
     );
