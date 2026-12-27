@@ -4,6 +4,12 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0-beta.4] - 2026-12-27
+
+### Added
+- **Single-Article Retag:** Added `POST /api/v1/entries/{entry_id}/retag` (resolving the user's active YAKE or AI policy with automatic YAKE fallback) and a **Retag** button in the Reader article header bar that updates article tags and refreshes the Tag Cloud immediately (#68).
+- **Queued Batched Full Retag (`0003_retag_jobs`):** Added dual-DB `RetagJob` table and Alembic migration, `POST /api/v1/ai-configs/tagging/retag-all` (`202 Accepted`, deduped while active, default `batch_size=15`, available for both independent and admin-managed users), batched worker cycle (`run_retag_cycle`) with cursor checkpointing, stale-lease re-queueing, and 1s yield between batches, Action Queue visibility (`retag_batch`) + mid-run cancellation, **Queue Full Retag (All Articles)** in Settings, **Retag** badge in Web UI `QueueView`, and tag icon in Mobile `QueueScreen` (#68).
+
 ## [1.1.0-beta.3] - 2026-12-27
 
 ### Added
