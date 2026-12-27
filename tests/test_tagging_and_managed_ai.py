@@ -18,18 +18,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import make_session_headers
 from ulakrss.api.v1.ai_configs import get_ai_config_llm_client
+from ulakrss.api.v1.entries import get_entry_retag_llm_client
 from ulakrss.config import Settings
 from ulakrss.core.security import SecretBox
 from ulakrss.db.models import (
     Entry,
     Feed,
     GlobalAIConfig,
+    RetagJob,
     Subscription,
     SystemSettings,
     User,
     UserAIConfig,
     UserEntryState,
 )
+from ulakrss.db.session import DatabaseManager
+from ulakrss.repositories.jobs import reclaim_stale_retag_jobs
 from ulakrss.schemas.ai import DashboardDigest
 from ulakrss.services.ai.dashboards import AIConfigMissingError, resolve_user_ai_config
 from ulakrss.services.ai.llm import LiteLLMClient, LLMServiceError, ResolvedLLMConfig
@@ -39,6 +43,7 @@ from ulakrss.services.tagging import (
     retag_entries_for_user,
     tag_entry_for_global_ingestion,
 )
+from ulakrss.worker import run_retag_cycle
 
 
 class _FakeTaggingLLMClient:
@@ -613,3 +618,209 @@ async def test_ai_tagging_falls_back_to_yake_on_malformed_json(
     state = await db_session.get(UserEntryState, (alice.id, entry.id))
     assert state is not None
     assert state.ai_tags == expected_yake
+
+
+async def test_single_entry_retag_and_user_isolation(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    test_settings: Settings,
+    db_session: AsyncSession,
+    alice: User,
+    bob: User,
+) -> None:
+    alice_headers = make_session_headers(test_settings, alice)
+    bob_headers = make_session_headers(test_settings, bob)
+
+    feed = Feed(url="https://single-retag.example.com/rss.xml", title="Retag Feed")
+    db_session.add(feed)
+    await db_session.flush()
+    db_session.add(Subscription(user_id=alice.id, feed_id=feed.id))
+    entry = Entry(
+        feed_id=feed.id,
+        guid="sr-1",
+        title="Postgres Vacuum Tuning Guide",
+        url="https://single-retag.example.com/1",
+        content_html="<p>Postgres autovacuum keeps indexes fast.</p>",
+        content_text="Postgres autovacuum keeps database indexes fast and compact.",
+        tags=["initial"],
+        published_at=datetime.now(UTC),
+    )
+    db_session.add(entry)
+    await db_session.commit()
+
+    # 1. Default YAKE retag for Alice
+    yake_res = await client.post(f"/api/v1/entries/{entry.id}/retag", headers=alice_headers)
+    assert yake_res.status_code == 200
+    assert yake_res.json()["entry_id"] == str(entry.id)
+    assert yake_res.json()["method_used"] == "yake"
+    assert yake_res.json()["tags"]
+
+    # 2. Bob cannot retag Alice's unsubscribed entry
+    bob_res = await client.post(f"/api/v1/entries/{entry.id}/retag", headers=bob_headers)
+    assert bob_res.status_code == 404
+
+    # 3. Switch Alice to BYOK AI and retag the single article
+    cfg_res = await client.post(
+        "/api/v1/ai-configs",
+        json={"name": "Tag LLM", "provider": "openai", "model_name": "gpt-4o-mini"},
+        headers=alice_headers,
+    )
+    assert cfg_res.status_code == 201
+    patch_res = await client.patch(
+        "/api/v1/ai-configs/tagging",
+        json={"tagging_method": "ai", "tagging_ai_config_id": cfg_res.json()["id"]},
+        headers=alice_headers,
+    )
+    assert patch_res.status_code == 200
+
+    fake_llm = _FakeTaggingLLMClient(tags=["postgresql", "database tuning"])
+    app.dependency_overrides[get_entry_retag_llm_client] = lambda: fake_llm
+    ai_res = await client.post(f"/api/v1/entries/{entry.id}/retag", headers=alice_headers)
+    assert ai_res.status_code == 200
+    assert ai_res.json()["tags"] == ["postgresql", "database tuning"]
+    assert ai_res.json()["method_used"] == "ai:gpt-4o-mini"
+
+    entries_list = (await client.get("/api/v1/entries", headers=alice_headers)).json()["items"]
+    assert entries_list[0]["tags"] == ["postgresql", "database tuning"]
+
+
+async def test_queued_full_retag_batches_queue_visibility_and_cancel(
+    client: httpx.AsyncClient,
+    test_settings: Settings,
+    db_manager: DatabaseManager,
+    db_session: AsyncSession,
+    alice: User,
+    bob: User,
+) -> None:
+    alice_headers = make_session_headers(test_settings, alice)
+    bob_headers = make_session_headers(test_settings, bob)
+
+    feed = Feed(url="https://batch-retag.example.com/rss.xml", title="Batch Feed")
+    db_session.add(feed)
+    await db_session.flush()
+    db_session.add(Subscription(user_id=alice.id, feed_id=feed.id))
+
+    now = datetime.now(UTC)
+    entries = [
+        Entry(
+            feed_id=feed.id,
+            guid=f"br-{i}",
+            title=f"Article {i} on Linux Kernel",
+            url=f"https://batch-retag.example.com/{i}",
+            content_html="<p>Linux kernel networking improvements.</p>",
+            content_text=f"Linux kernel networking improvements in version {i}.",
+            published_at=now - timedelta(minutes=i),
+        )
+        for i in range(5)
+    ]
+    db_session.add_all(entries)
+    await db_session.commit()
+
+    # Enqueue batched full retag (batch_size=2 across 5 entries -> 3 worker cycles)
+    enqueue_res = await client.post(
+        "/api/v1/ai-configs/tagging/retag-all",
+        json={"batch_size": 2},
+        headers=alice_headers,
+    )
+    assert enqueue_res.status_code == 202
+    job_data = enqueue_res.json()
+    job_id = job_data["id"]
+    assert job_data["status"] == "pending"
+    assert job_data["total_entries"] == 5
+    assert job_data["processed_entries"] == 0
+    assert job_data["batch_size"] == 2
+
+    # Duplicate request while active returns the same job (deduped)
+    dup_res = await client.post(
+        "/api/v1/ai-configs/tagging/retag-all",
+        json={"batch_size": 2},
+        headers=alice_headers,
+    )
+    assert dup_res.status_code == 202
+    assert dup_res.json()["id"] == job_id
+
+    # Visible in Alice's Queue, hidden from Bob's Queue
+    alice_q = (await client.get("/api/v1/queue", headers=alice_headers)).json()
+    assert alice_q["active_count"] == 1
+    assert alice_q["items"][0]["kind"] == "retag_batch"
+    assert alice_q["items"][0]["id"] == job_id
+    assert alice_q["items"][0]["cancellable"] is True
+
+    bob_q = (await client.get("/api/v1/queue", headers=bob_headers)).json()
+    assert bob_q["active_count"] == 0
+    assert bob_q["items"] == []
+
+    # Cycle 1: processes 2/5, stays pending
+    c1 = await run_retag_cycle(db_manager, settings=test_settings)
+    assert len(c1) == 1
+    assert c1[0].processed_entries == 2
+    assert c1[0].status == "pending"
+
+    # Cycle 2: processes 4/5, stays pending
+    c2 = await run_retag_cycle(db_manager, settings=test_settings)
+    assert len(c2) == 1
+    assert c2[0].processed_entries == 4
+    assert c2[0].status == "pending"
+
+    # Cycle 3: finishes 5/5, marks completed
+    c3 = await run_retag_cycle(db_manager, settings=test_settings)
+    assert len(c3) == 1
+    assert c3[0].processed_entries == 5
+    assert c3[0].status == "completed"
+
+    states = list(
+        (
+            await db_session.execute(
+                select(UserEntryState).where(UserEntryState.user_id == alice.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(states) == 5
+    assert all(s.ai_tags for s in states)
+
+    # Queue a 2nd job, run 1 batch, verify Bob cannot cancel, then Alice cancels mid-run
+    enqueue2 = await client.post(
+        "/api/v1/ai-configs/tagging/retag-all",
+        json={"batch_size": 2},
+        headers=alice_headers,
+    )
+    job2_id = enqueue2.json()["id"]
+    assert job2_id != job_id
+    await run_retag_cycle(db_manager, settings=test_settings)
+
+    bob_cancel = await client.post(
+        f"/api/v1/queue/retag_batch/{job2_id}/cancel",
+        headers=bob_headers,
+    )
+    assert bob_cancel.status_code == 404
+
+    alice_cancel = await client.post(
+        f"/api/v1/queue/retag_batch/{job2_id}/cancel",
+        headers=alice_headers,
+    )
+    assert alice_cancel.status_code == 200
+    assert alice_cancel.json()["status"] == "cancelled"
+    assert alice_cancel.json()["cancellable"] is False
+
+    assert await run_retag_cycle(db_manager, settings=test_settings) == []
+
+    # Verify stale generating retag job is re-queued back to pending so it resumes
+    stale_job = RetagJob(
+        user_id=alice.id,
+        status="generating",
+        method_label="yake",
+        batch_size=2,
+        total_entries=5,
+        processed_entries=2,
+        failed_entries=0,
+        lease_expires_at=now - timedelta(minutes=1),
+    )
+    db_session.add(stale_job)
+    await db_session.commit()
+    reclaimed = await reclaim_stale_retag_jobs(db_session, now=now)
+    assert reclaimed == 1
+    await db_session.refresh(stale_job)
+    assert stale_job.status == "pending"
+    assert stale_job.claim_token is None

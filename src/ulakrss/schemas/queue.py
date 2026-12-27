@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-QueueItemKind = Literal["dashboard_digest", "pdf_archive"]
+QueueItemKind = Literal["dashboard_digest", "pdf_archive", "retag_batch"]
 QueueItemStatus = Literal["pending", "generating", "completed", "failed", "cancelled"]
 
 

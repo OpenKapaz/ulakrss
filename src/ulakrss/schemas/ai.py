@@ -89,6 +89,27 @@ class RetagResponse(BaseModel):
     tagged_count: int
 
 
+class RetagAllRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_size: int = Field(default=15, ge=1, le=100)
+
+
+class RetagJobRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    status: str
+    method_label: str
+    batch_size: int
+    total_entries: int
+    processed_entries: int
+    failed_entries: int
+    error: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
 # ---------------------------------------------------------------------------
 # Admin Global AI Providers, Groups & System Tagging Governance
 # ---------------------------------------------------------------------------

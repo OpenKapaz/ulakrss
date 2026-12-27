@@ -475,3 +475,36 @@ class NicheShare(Base):
 
     niche: Mapped["Niche"] = relationship(back_populates="shares")
     shared_with_user: Mapped["User"] = relationship("User", foreign_keys=[shared_with_user_id])
+
+
+class RetagJob(Base):
+    """User-scoped background job for batched full-library article retagging."""
+
+    __tablename__ = "retag_jobs"
+    __table_args__ = (
+        Index("ix_retag_jobs_user_status", "user_id", "status"),
+        Index("ix_retag_jobs_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    method_label: Mapped[str] = mapped_column(String(128), nullable=False, default="yake")
+    batch_size: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
+    total_entries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    processed_entries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_entries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cursor_published_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    cursor_entry_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    claim_token: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])

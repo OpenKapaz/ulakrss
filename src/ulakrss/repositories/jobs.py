@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ulakrss.db.models import DashboardSnapshot, EntryArchive, Feed, utcnow
+from ulakrss.db.models import DashboardSnapshot, EntryArchive, Feed, RetagJob, utcnow
 
 
 async def claim_due_feeds(
@@ -229,3 +229,73 @@ async def reclaim_stale_jobs(
         await session.commit()
 
     return len(stale_snapshots), len(stale_archives)
+
+
+async def claim_pending_retag_jobs(
+    session: AsyncSession,
+    *,
+    limit: int = 2,
+    lease_seconds: int = 900,
+    now: datetime | None = None,
+) -> list[RetagJob]:
+    """Claim pending batched retag jobs with claim-time lease tokens."""
+    current_time = now or utcnow()
+    lease_until = current_time + timedelta(seconds=max(1, lease_seconds))
+    dialect_name = session.get_bind().dialect.name
+
+    stmt = (
+        select(RetagJob)
+        .where(RetagJob.status == "pending")
+        .order_by(RetagJob.created_at.asc())
+        .limit(limit)
+    )
+    if dialect_name == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
+
+    jobs = list((await session.execute(stmt)).scalars().all())
+    for job in jobs:
+        job.status = "generating"
+        job.claim_token = uuid4()
+        job.claimed_at = current_time
+        job.lease_expires_at = lease_until
+
+    if jobs:
+        await session.commit()
+
+    return jobs
+
+
+async def reclaim_stale_retag_jobs(
+    session: AsyncSession,
+    *,
+    stale_after_seconds: int = 900,
+    now: datetime | None = None,
+) -> int:
+    """Re-queue generating retag jobs whose lease expired so they resume from saved cursor."""
+    current_time = now or utcnow()
+    fallback_cutoff = current_time - timedelta(seconds=max(1, stale_after_seconds))
+    dialect_name = session.get_bind().dialect.name
+
+    stmt = select(RetagJob).where(
+        RetagJob.status == "generating",
+        or_(
+            RetagJob.lease_expires_at <= current_time,
+            and_(
+                RetagJob.lease_expires_at.is_(None),
+                RetagJob.updated_at <= fallback_cutoff,
+            ),
+        ),
+    )
+    if dialect_name == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
+
+    stale_jobs = list((await session.execute(stmt)).scalars().all())
+    for job in stale_jobs:
+        job.status = "pending"
+        job.claim_token = None
+        job.lease_expires_at = None
+
+    if stale_jobs:
+        await session.commit()
+
+    return len(stale_jobs)

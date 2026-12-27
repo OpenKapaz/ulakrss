@@ -8,6 +8,7 @@ import {
   Loader2,
   RefreshCw,
   Sparkles,
+  Tags,
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -136,7 +137,7 @@ export function QueueView({ onQueueCountChange, onNotice }: QueueViewProps) {
             Action Queue
           </h1>
           <p className="text-sm text-muted-foreground">
-            Monitor queued and running AI digests or PDF archives and cancel items mid-run.
+            Monitor queued and running AI digests, PDF archives, and batched article retags.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadQueue(false)} disabled={refreshing}>
@@ -221,6 +222,11 @@ export function QueueView({ onQueueCountChange, onNotice }: QueueViewProps) {
                           <Badge variant="outline" className="gap-1 text-[11px]">
                             <Sparkles className="size-3" />
                             Digest
+                          </Badge>
+                        ) : item.kind === "retag_batch" ? (
+                          <Badge variant="outline" className="gap-1 text-[11px]">
+                            <Tags className="size-3" />
+                            Retag
                           </Badge>
                         ) : (
                           <Badge variant="outline" className="gap-1 text-[11px]">

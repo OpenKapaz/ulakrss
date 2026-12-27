@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ulakrss.auth.dependencies import AuthContext, require_scope
+from ulakrss.auth.dependencies import AuthContext, require_any_scope, require_scope
 from ulakrss.config import Settings, get_settings
 from ulakrss.core.security import SecretBox, SecurityConfigError
 from ulakrss.core.ssrf import SSRFBlockedError, validate_llm_base_url
@@ -20,6 +20,8 @@ from ulakrss.schemas.ai import (
     AIConfigRead,
     AIConfigTestResponse,
     AIConfigUpdate,
+    RetagAllRequest,
+    RetagJobRead,
     RetagResponse,
     UserTaggingSettingsRead,
     UserTaggingSettingsUpdate,
@@ -27,6 +29,7 @@ from ulakrss.schemas.ai import (
 from ulakrss.services.ai.dashboards import resolve_user_ai_config
 from ulakrss.services.ai.llm import LiteLLMClient, LLMClient, normalize_llm_base_url
 from ulakrss.services.tagging import (
+    enqueue_full_retag_job,
     is_user_ai_managed,
     resolve_effective_tagging_summary,
     retag_entries_for_user,
@@ -160,6 +163,22 @@ async def retag_user_recent_entries(
         llm_client=llm_client,
     )
     return RetagResponse(tagged_count=count)
+
+
+@router.post(
+    "/tagging/retag-all",
+    response_model=RetagJobRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def queue_full_retag(
+    body: RetagAllRequest | None = None,
+    auth: AuthContext = Depends(require_any_scope("ai:write", "feeds:write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> RetagJobRead:
+    """Queue a batched background retag across all accessible articles for the user."""
+    batch_size = body.batch_size if body is not None else 15
+    job = await enqueue_full_retag_job(session, auth.user, batch_size=batch_size)
+    return RetagJobRead.model_validate(job)
 
 
 @router.get("", response_model=list[AIConfigRead])

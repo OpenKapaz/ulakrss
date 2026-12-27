@@ -4,12 +4,14 @@ import {
   Download,
   ExternalLink,
   Keyboard,
+  Loader2,
   Mail,
   MailOpen,
   RefreshCw,
   Search,
   Star,
   Tag,
+  Tags,
   X,
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -68,6 +70,7 @@ export function ReaderView({
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshingFeed, setRefreshingFeed] = useState(false);
+  const [retaggingEntryId, setRetaggingEntryId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
@@ -345,6 +348,27 @@ export function ReaderView({
       onNotice(`PDF archive queued (status: ${res.status}).`);
     } catch (err) {
       onNotice((err as Error).message);
+    }
+  }
+
+  async function handleRetagEntry() {
+    if (!selectedEntry || retaggingEntryId === selectedEntry.id) return;
+    const targetId = selectedEntry.id;
+    setRetaggingEntryId(targetId);
+    try {
+      const res = await apiClient.retagEntry(targetId);
+      setSelectedEntry((prev) => (prev && prev.id === targetId ? { ...prev, tags: res.tags } : prev));
+      setEntries((prev) =>
+        prev.map((item) => (item.id === targetId ? { ...item, tags: res.tags } : item)),
+      );
+      void loadTags();
+      onNotice(
+        `Retagged article (${res.tags.length} tag(s)) via ${res.method_used}.`,
+      );
+    } catch (err) {
+      onNotice((err as Error).message);
+    } finally {
+      setRetaggingEntryId(null);
     }
   }
 
@@ -770,6 +794,19 @@ export function ReaderView({
                       )}
                     />
                     {selectedEntry.is_starred ? "Starred" : "Star"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={retaggingEntryId === selectedEntry.id}
+                    onClick={() => void handleRetagEntry()}
+                  >
+                    {retaggingEntryId === selectedEntry.id ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Tags className="size-3.5" />
+                    )}
+                    Retag
                   </Button>
                   <Button variant="outline" size="sm" onClick={handleArchive}>
                     <Archive className="size-3.5" />

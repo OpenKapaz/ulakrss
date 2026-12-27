@@ -170,9 +170,11 @@ class _QueueCard extends StatelessWidget {
             Row(
               children: <Widget>[
                 Icon(
-                  item.kind == 'pdf_archive'
-                      ? Icons.picture_as_pdf_outlined
-                      : Icons.auto_awesome_outlined,
+                  switch (item.kind) {
+                    'pdf_archive' => Icons.picture_as_pdf_outlined,
+                    'retag_batch' => Icons.sell_outlined,
+                    _ => Icons.auto_awesome_outlined,
+                  },
                   size: 18,
                   color: colorScheme.secondary,
                 ),
