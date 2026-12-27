@@ -108,6 +108,25 @@ def normalize_tags(raw_tags: Iterable[str], *, max_tags: int = 5) -> list[str]:
     return result
 
 
+def merge_ai_and_yake_tags(
+    ai_tags: Iterable[str],
+    yake_tags: Iterable[str],
+    *,
+    max_tags_per_source: int = 5,
+) -> list[str]:
+    """Combine normalized AI and YAKE tags without duplicates (AI first, then YAKE)."""
+    per_source = max(1, min(int(max_tags_per_source), 10))
+    norm_ai = normalize_tags(ai_tags, max_tags=per_source)
+    norm_yake = normalize_tags(yake_tags, max_tags=per_source)
+    seen: set[str] = set(norm_ai)
+    merged = list(norm_ai)
+    for tag in norm_yake:
+        if tag not in seen:
+            seen.add(tag)
+            merged.append(tag)
+    return merged
+
+
 def extract_tags_yake(title: str, content_text: str, *, max_tags: int = 5) -> list[str]:
     """Extract lightweight unsupervised keywords from an article using YAKE."""
     cleaned_body = _URL_RE.sub(" ", content_text[:4000])
@@ -255,7 +274,7 @@ async def tag_entry_for_global_ingestion(
     method = sys_settings.tagging_method if sys_settings is not None else "yake"
 
     yake_tags = extract_tags_yake(entry.title, entry.content_text, max_tags=max_tags)
-    if method != "ai" or sys_settings is None:
+    if method not in {"ai", "both"} or sys_settings is None:
         entry.tags = yake_tags
         return yake_tags
 
@@ -278,7 +297,14 @@ async def tag_entry_for_global_ingestion(
             llm_client=client,
             max_tags=max_tags,
         )
-        tags = ai_tags or yake_tags
+        if method == "both":
+            tags = (
+                merge_ai_and_yake_tags(ai_tags, yake_tags, max_tags_per_source=max_tags)
+                if ai_tags
+                else yake_tags
+            )
+        else:
+            tags = ai_tags or yake_tags
     except (LLMServiceError, Exception) as exc:
         logger.warning(
             "Global AI tagging failed for entry=%s; falling back to YAKE: %s",
@@ -344,7 +370,7 @@ async def retag_entries_for_user(
     method = user.tagging_method
 
     resolved_ai: ResolvedLLMConfig | None = None
-    if method == "ai":
+    if method in {"ai", "both"}:
         ai_stmt = select(UserAIConfig).where(UserAIConfig.user_id == user.id)
         if user.tagging_ai_config_id is not None:
             ai_stmt = ai_stmt.where(UserAIConfig.id == user.tagging_ai_config_id)
@@ -373,28 +399,16 @@ async def retag_entries_for_user(
 
     for entry in entries:
         new_tags: list[str] | None = None
-        if method == "yake":
-            new_tags = extract_tags_yake(entry.title, entry.content_text, max_tags=max_tags)
-        elif method == "ai" and resolved_ai is not None:
-            yake_fallback = extract_tags_yake(entry.title, entry.content_text, max_tags=max_tags)
-            try:
-                ai_tags = await extract_tags_ai(
-                    entry.title,
-                    entry.content_text,
-                    llm_config=resolved_ai,
-                    llm_client=client,
-                    max_tags=max_tags,
-                )
-                new_tags = ai_tags or yake_fallback
-            except (LLMServiceError, Exception) as exc:
-                logger.warning(
-                    "User AI tagging failed for entry=%s; falling back to YAKE: %s",
-                    entry.id,
-                    exc,
-                )
-                new_tags = yake_fallback
-        elif method == "default":
+        if method == "default":
             new_tags = None
+        else:
+            new_tags, _method_used = await _compute_entry_tags_for_config(
+                entry,
+                method=method,
+                resolved_ai=resolved_ai,
+                max_tags=max_tags,
+                llm_client=client,
+            )
 
         state = await session.get(UserEntryState, (user.id, entry.id))
         if state is None:
@@ -426,20 +440,23 @@ async def resolve_effective_tagging_summary(session: AsyncSession, user: User) -
         if user.ai_group_id is not None:
             group = await session.get(AIGroup, user.ai_group_id)
             if group is not None and group.tagging_method != "inherit":
-                if group.tagging_method == "ai" and group.tagging_model_override:
-                    return f"ai:{group.tagging_model_override}"
+                if group.tagging_method in {"ai", "both"} and group.tagging_model_override:
+                    return f"{group.tagging_method}:{group.tagging_model_override}"
                 return group.tagging_method
         sys_settings = await session.get(SystemSettings, "default")
         if sys_settings is not None:
-            if sys_settings.tagging_method == "ai" and sys_settings.tagging_model_override:
-                return f"ai:{sys_settings.tagging_model_override}"
+            if (
+                sys_settings.tagging_method in {"ai", "both"}
+                and sys_settings.tagging_model_override
+            ):
+                return f"{sys_settings.tagging_method}:{sys_settings.tagging_model_override}"
             return sys_settings.tagging_method
         return "yake"
 
-    if user.tagging_method == "ai":
+    if user.tagging_method in {"ai", "both"}:
         if user.tagging_model_override:
-            return f"ai:{user.tagging_model_override}"
-        return "ai"
+            return f"{user.tagging_method}:{user.tagging_model_override}"
+        return user.tagging_method
     if user.tagging_method == "yake":
         return "yake"
     sys_settings = await session.get(SystemSettings, "default")
@@ -461,7 +478,7 @@ async def resolve_user_effective_tagging_config(
         str, ResolvedLLMConfig | None, int
     ]:
         max_tags = max_tags_override if max_tags_override is not None else sys_max
-        if sys_settings is None or sys_settings.tagging_method != "ai":
+        if sys_settings is None or sys_settings.tagging_method not in {"ai", "both"}:
             return "yake", None, max_tags
         resolved = await resolve_global_ai_config(
             session,
@@ -471,13 +488,13 @@ async def resolve_user_effective_tagging_config(
         )
         if resolved is None:
             return "yake", None, max_tags
-        return "ai", resolved, max_tags
+        return sys_settings.tagging_method, resolved, max_tags
 
     if is_user_ai_managed(user):
         if user.ai_group_id is not None:
             group = await session.get(AIGroup, user.ai_group_id)
             if group is not None and group.tagging_method != "inherit":
-                if group.tagging_method == "yake":
+                if group.tagging_method not in {"ai", "both"}:
                     return "yake", None, sys_max
                 resolved_group = await resolve_global_ai_config(
                     session,
@@ -486,7 +503,7 @@ async def resolve_user_effective_tagging_config(
                     settings=cfg_settings,
                 )
                 if resolved_group is not None:
-                    return "ai", resolved_group, sys_max
+                    return group.tagging_method, resolved_group, sys_max
                 return "yake", None, sys_max
         return await _resolve_system_policy()
 
@@ -494,7 +511,7 @@ async def resolve_user_effective_tagging_config(
     if user.tagging_method == "yake":
         return "yake", None, user_max
 
-    if user.tagging_method == "ai":
+    if user.tagging_method in {"ai", "both"}:
         ai_stmt = select(UserAIConfig).where(UserAIConfig.user_id == user.id)
         if user.tagging_ai_config_id is not None:
             ai_stmt = ai_stmt.where(UserAIConfig.id == user.tagging_ai_config_id)
@@ -517,7 +534,7 @@ async def resolve_user_effective_tagging_config(
             base_url=cfg_row.base_url,
             api_key=decrypted,
         )
-        return "ai", resolved_user, user_max
+        return user.tagging_method, resolved_user, user_max
 
     return await _resolve_system_policy()
 
@@ -532,7 +549,7 @@ async def _compute_entry_tags_for_config(
 ) -> tuple[list[str], str]:
     """Compute tags for an entry using the active method with automatic YAKE fallback."""
     yake_fallback = extract_tags_yake(entry.title, entry.content_text, max_tags=max_tags)
-    if method != "ai" or resolved_ai is None:
+    if method not in {"ai", "both"} or resolved_ai is None:
         return yake_fallback, "yake"
 
     try:
@@ -544,6 +561,11 @@ async def _compute_entry_tags_for_config(
             max_tags=max_tags,
         )
         if ai_tags:
+            if method == "both":
+                merged = merge_ai_and_yake_tags(
+                    ai_tags, yake_fallback, max_tags_per_source=max_tags
+                )
+                return merged, f"both:{resolved_ai.model_name}"
             return ai_tags, f"ai:{resolved_ai.model_name}"
         return yake_fallback, "yake (fallback)"
     except (LLMServiceError, Exception) as exc:

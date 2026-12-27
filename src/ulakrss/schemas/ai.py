@@ -69,7 +69,7 @@ class AIConfigTestResponse(BaseModel):
 
 class UserTaggingSettingsRead(BaseModel):
     managed_by_admin: bool
-    tagging_method: Literal["default", "yake", "ai"]
+    tagging_method: Literal["default", "yake", "ai", "both"]
     tagging_ai_config_id: UUID | None = None
     tagging_model_override: str | None = None
     tagging_max_tags: int
@@ -79,7 +79,7 @@ class UserTaggingSettingsRead(BaseModel):
 class UserTaggingSettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    tagging_method: Literal["default", "yake", "ai"] | None = None
+    tagging_method: Literal["default", "yake", "ai", "both"] | None = None
     tagging_ai_config_id: UUID | None = None
     tagging_model_override: str | None = Field(default=None, max_length=128)
     tagging_max_tags: int | None = Field(default=None, ge=1, le=10)
@@ -155,7 +155,7 @@ class AIGroupCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     description: str | None = Field(default=None, max_length=1000)
     ai_config_id: UUID | None = None
-    tagging_method: Literal["inherit", "yake", "ai"] = "inherit"
+    tagging_method: Literal["inherit", "yake", "ai", "both"] = "inherit"
     tagging_ai_config_id: UUID | None = None
     tagging_model_override: str | None = Field(default=None, max_length=128)
 
@@ -166,7 +166,7 @@ class AIGroupUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     description: str | None = Field(default=None, max_length=1000)
     ai_config_id: UUID | None = None
-    tagging_method: Literal["inherit", "yake", "ai"] | None = None
+    tagging_method: Literal["inherit", "yake", "ai", "both"] | None = None
     tagging_ai_config_id: UUID | None = None
     tagging_model_override: str | None = Field(default=None, max_length=128)
 
@@ -186,7 +186,7 @@ class AIGroupRead(BaseModel):
 
 class SystemAISettingsRead(BaseModel):
     default_global_ai_config_id: UUID | None = None
-    tagging_method: Literal["yake", "ai"]
+    tagging_method: Literal["yake", "ai", "both"]
     tagging_ai_config_id: UUID | None = None
     tagging_model_override: str | None = None
     tagging_max_tags: int
@@ -197,7 +197,7 @@ class SystemAISettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     default_global_ai_config_id: UUID | None = None
-    tagging_method: Literal["yake", "ai"] | None = None
+    tagging_method: Literal["yake", "ai", "both"] | None = None
     tagging_ai_config_id: UUID | None = None
     tagging_model_override: str | None = Field(default=None, max_length=128)
     tagging_max_tags: int | None = Field(default=None, ge=1, le=10)

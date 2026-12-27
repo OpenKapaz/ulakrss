@@ -510,7 +510,7 @@ def _to_global_ai_read(cfg: GlobalAIConfig) -> GlobalAIConfigRead:
 
 
 def _to_system_settings_read(row: SystemSettings) -> SystemAISettingsRead:
-    method = row.tagging_method if row.tagging_method in {"yake", "ai"} else "yake"
+    method = row.tagging_method if row.tagging_method in {"yake", "ai", "both"} else "yake"
     return SystemAISettingsRead(
         default_global_ai_config_id=row.default_global_ai_config_id,
         tagging_method=method,  # type: ignore[arg-type]

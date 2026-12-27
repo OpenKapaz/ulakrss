@@ -68,7 +68,7 @@ export function SettingsView({
   const [testResults, setTestResults] = useState<Record<string, AIConfigTestResult>>({});
 
   const [taggingSettings, setTaggingSettings] = useState<UserTaggingSettings | null>(null);
-  const [tagMethod, setTagMethod] = useState<"default" | "yake" | "ai">("default");
+  const [tagMethod, setTagMethod] = useState<"default" | "yake" | "ai" | "both">("default");
   const [tagAiConfigId, setTagAiConfigId] = useState("");
   const [tagModelOverride, setTagModelOverride] = useState("");
   const [tagMaxTags, setTagMaxTags] = useState("5");
@@ -104,10 +104,11 @@ export function SettingsView({
     setSavingTagging(true);
     try {
       const parsedMax = Math.min(10, Math.max(1, Number.parseInt(tagMaxTags, 10) || 5));
+      const usesAi = tagMethod === "ai" || tagMethod === "both";
       const updated = await apiClient.updateUserTaggingSettings({
         tagging_method: tagMethod,
-        tagging_ai_config_id: tagMethod === "ai" ? tagAiConfigId || null : null,
-        tagging_model_override: tagMethod === "ai" ? tagModelOverride.trim() || null : null,
+        tagging_ai_config_id: usesAi ? tagAiConfigId || null : null,
+        tagging_model_override: usesAi ? tagModelOverride.trim() || null : null,
         tagging_max_tags: parsedMax,
       });
       setTaggingSettings(updated);
@@ -501,11 +502,12 @@ export function SettingsView({
                   ariaLabel="Tagging Method"
                   searchable={false}
                   value={tagMethod}
-                  onValueChange={(v) => setTagMethod(v as "default" | "yake" | "ai")}
+                  onValueChange={(v) => setTagMethod(v as "default" | "yake" | "ai" | "both")}
                   options={[
                     { value: "default", label: "Default (Follow Global Policy)" },
                     { value: "yake", label: "YAKE (Local Keyword Extractor)" },
                     { value: "ai", label: "AI Small / Mini Model" },
+                    { value: "both", label: "Both (YAKE + AI)" },
                   ]}
                 />
               </div>
@@ -522,8 +524,13 @@ export function SettingsView({
               </div>
             </div>
 
-            {tagMethod === "ai" && (
+            {(tagMethod === "ai" || tagMethod === "both") && (
               <div className="space-y-3 rounded-md border bg-muted/20 p-3">
+                {tagMethod === "both" && (
+                  <p className="text-xs text-muted-foreground">
+                    Combines up to Max Tags from AI and YAKE (deduplicated).
+                  </p>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="user-tag-provider">Provider for Tagging</Label>
                   <Combobox

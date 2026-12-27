@@ -404,6 +404,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                             SizedBox(
                               width: double.infinity,
                               child: SegmentedButton<String>(
+                                showSelectedIcon: false,
                                 segments: const <ButtonSegment<String>>[
                                   ButtonSegment<String>(
                                     value: 'default',
@@ -417,8 +418,21 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                                     value: 'ai',
                                     label: Text('AI'),
                                   ),
+                                  ButtonSegment<String>(
+                                    value: 'both',
+                                    label: Text('Both'),
+                                  ),
                                 ],
-                                selected: <String>{_tagging!.taggingMethod},
+                                selected: <String>{
+                                  const <String>{
+                                    'default',
+                                    'yake',
+                                    'ai',
+                                    'both',
+                                  }.contains(_tagging!.taggingMethod)
+                                      ? _tagging!.taggingMethod
+                                      : 'default',
+                                },
                                 onSelectionChanged: _busy
                                     ? null
                                     : (sel) => _updateTaggingMethod(sel.first),

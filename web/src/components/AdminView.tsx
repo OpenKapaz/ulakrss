@@ -100,7 +100,7 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
 
   // Global AI & Tagging Policy form
   const [polDefaultCfgId, setPolDefaultCfgId] = useState("");
-  const [polTagMethod, setPolTagMethod] = useState<"yake" | "ai">("yake");
+  const [polTagMethod, setPolTagMethod] = useState<"yake" | "ai" | "both">("yake");
   const [polTagCfgId, setPolTagCfgId] = useState("");
   const [polTagModelOverride, setPolTagModelOverride] = useState("");
   const [polMaxTags, setPolMaxTags] = useState("5");
@@ -111,7 +111,7 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
   const [grpName, setGrpName] = useState("");
   const [grpDesc, setGrpDesc] = useState("");
   const [grpAiCfgId, setGrpAiCfgId] = useState("");
-  const [grpTagMethod, setGrpTagMethod] = useState<"inherit" | "yake" | "ai">("inherit");
+  const [grpTagMethod, setGrpTagMethod] = useState<"inherit" | "yake" | "ai" | "both">("inherit");
   const [grpTagCfgId, setGrpTagCfgId] = useState("");
   const [grpTagModelOverride, setGrpTagModelOverride] = useState("");
   const [savingGroup, setSavingGroup] = useState(false);
@@ -295,11 +295,12 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
     setSavingPolicy(true);
     try {
       const parsedMax = Math.min(10, Math.max(1, Number.parseInt(polMaxTags, 10) || 5));
+      const polUsesAi = polTagMethod === "ai" || polTagMethod === "both";
       await apiClient.updateAdminAISettings({
         default_global_ai_config_id: polDefaultCfgId || null,
         tagging_method: polTagMethod,
-        tagging_ai_config_id: polTagMethod === "ai" ? polTagCfgId || null : null,
-        tagging_model_override: polTagMethod === "ai" ? polTagModelOverride.trim() || null : null,
+        tagging_ai_config_id: polUsesAi ? polTagCfgId || null : null,
+        tagging_model_override: polUsesAi ? polTagModelOverride.trim() || null : null,
         tagging_max_tags: parsedMax,
       });
       await loadAll();
@@ -328,13 +329,14 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
     e.preventDefault();
     setSavingGroup(true);
     try {
+      const grpUsesAi = grpTagMethod === "ai" || grpTagMethod === "both";
       await apiClient.createAIGroup({
         name: grpName.trim(),
         description: grpDesc.trim() || null,
         ai_config_id: grpAiCfgId || null,
         tagging_method: grpTagMethod,
-        tagging_ai_config_id: grpTagMethod === "ai" ? grpTagCfgId || null : null,
-        tagging_model_override: grpTagMethod === "ai" ? grpTagModelOverride.trim() || null : null,
+        tagging_ai_config_id: grpUsesAi ? grpTagCfgId || null : null,
+        tagging_model_override: grpUsesAi ? grpTagModelOverride.trim() || null : null,
       });
       setGrpName("");
       setGrpDesc("");
@@ -906,10 +908,11 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                         ariaLabel="Global Tagging Method"
                         searchable={false}
                         value={polTagMethod}
-                        onValueChange={(val) => setPolTagMethod(val as "yake" | "ai")}
+                        onValueChange={(val) => setPolTagMethod(val as "yake" | "ai" | "both")}
                         options={[
                           { value: "yake", label: "YAKE (Local Keyword Extractor)" },
                           { value: "ai", label: "AI Small / Mini Model" },
+                          { value: "both", label: "Both (YAKE + AI)" },
                         ]}
                       />
                     </div>
@@ -926,7 +929,7 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                     </div>
                   </div>
 
-                  {polTagMethod === "ai" && (
+                  {(polTagMethod === "ai" || polTagMethod === "both") && (
                     <div className="space-y-3 rounded-md border bg-muted/20 p-3">
                       <div className="space-y-1.5">
                         <Label htmlFor="pol-tag-cfg">Global Tagging AI Provider</Label>
@@ -1039,18 +1042,19 @@ export function AdminView({ currentUser, onUserRefresh, onNotice }: AdminViewPro
                       searchable={false}
                       value={grpTagMethod}
                       onValueChange={(val) =>
-                        setGrpTagMethod(val as "inherit" | "yake" | "ai")
+                        setGrpTagMethod(val as "inherit" | "yake" | "ai" | "both")
                       }
                       options={[
                         { value: "inherit", label: "Inherit Global Policy" },
                         { value: "yake", label: "YAKE Only" },
                         { value: "ai", label: "AI Small / Mini Model" },
+                        { value: "both", label: "Both (YAKE + AI)" },
                       ]}
                     />
                   </div>
                 </div>
 
-                {grpTagMethod === "ai" && (
+                {(grpTagMethod === "ai" || grpTagMethod === "both") && (
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="grp-tag-ai">Group Tagging Provider (optional)</Label>

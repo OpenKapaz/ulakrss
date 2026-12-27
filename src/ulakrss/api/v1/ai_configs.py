@@ -87,7 +87,7 @@ async def get_user_tagging_settings(
     """Return the user's automatic article tagging configuration and effective mode."""
     eff = await resolve_effective_tagging_summary(session, auth.user)
     method = auth.user.tagging_method
-    normalized_method = method if method in {"default", "yake", "ai"} else "default"
+    normalized_method = method if method in {"default", "yake", "ai", "both"} else "default"
     return UserTaggingSettingsRead(
         managed_by_admin=is_user_ai_managed(auth.user),
         tagging_method=normalized_method,  # type: ignore[arg-type]
@@ -136,7 +136,7 @@ async def update_user_tagging_settings(
     await session.refresh(auth.user)
     eff = await resolve_effective_tagging_summary(session, auth.user)
     method = auth.user.tagging_method
-    normalized_method = method if method in {"default", "yake", "ai"} else "default"
+    normalized_method = method if method in {"default", "yake", "ai", "both"} else "default"
     return UserTaggingSettingsRead(
         managed_by_admin=False,
         tagging_method=normalized_method,  # type: ignore[arg-type]
@@ -351,7 +351,7 @@ async def delete_ai_config(
 
     if auth.user.tagging_ai_config_id == config_id:
         auth.user.tagging_ai_config_id = None
-        if auth.user.tagging_method == "ai":
+        if auth.user.tagging_method in {"ai", "both"}:
             auth.user.tagging_method = "default"
 
     was_default = cfg.is_default
