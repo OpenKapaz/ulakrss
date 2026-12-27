@@ -40,6 +40,7 @@ from ulakrss.services.ai.llm import LiteLLMClient, LLMServiceError, ResolvedLLMC
 from ulakrss.services.poller import poll_feed
 from ulakrss.services.tagging import (
     extract_tags_yake,
+    merge_ai_and_yake_tags,
     retag_entries_for_user,
     tag_entry_for_global_ingestion,
 )
@@ -824,3 +825,197 @@ async def test_queued_full_retag_batches_queue_visibility_and_cancel(
     await db_session.refresh(stale_job)
     assert stale_job.status == "pending"
     assert stale_job.claim_token is None
+
+
+async def test_both_yake_and_ai_tagging_mode_end_to_end(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    test_settings: Settings,
+    db_manager: DatabaseManager,
+    db_session: AsyncSession,
+    alice: User,
+    bob: User,
+) -> None:
+    # 1. Unit check: merge keeps up to max_tags per source, AI first, deduplicated
+    merged_unit = merge_ai_and_yake_tags(
+        ["AI Policy", "Cloud Native", "rust"],
+        ["cloud native", "european union", "sovereign cloud"],
+        max_tags_per_source=3,
+    )
+    assert merged_unit == [
+        "ai policy",
+        "cloud native",
+        "rust",
+        "european union",
+        "sovereign cloud",
+    ]
+
+    # Promote Alice to admin for global policy and AI group checks
+    alice.role = "main_admin"
+    await db_session.commit()
+    alice_headers = make_session_headers(test_settings, alice)
+    bob_headers = make_session_headers(test_settings, bob)
+
+    feed = Feed(url="https://both-tag.example.com/rss.xml", title="Both Tag Feed")
+    db_session.add(feed)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Subscription(user_id=alice.id, feed_id=feed.id),
+            Subscription(user_id=bob.id, feed_id=feed.id),
+        ]
+    )
+    entry = Entry(
+        feed_id=feed.id,
+        guid="both-1",
+        title="PostgreSQL Query Planner Improvements in Linux",
+        url="https://both-tag.example.com/1",
+        content_html="<p>PostgreSQL optimizer benchmarks on Linux servers.</p>",
+        content_text=(
+            "PostgreSQL optimizer benchmarks on Linux servers show major latency reductions."
+        ),
+        published_at=datetime.now(UTC) - timedelta(minutes=2),
+    )
+    db_session.add(entry)
+    await db_session.commit()
+
+    expected_yake = extract_tags_yake(entry.title, entry.content_text, max_tags=3)
+    assert expected_yake
+    ai_tags = ["databases", "performance", expected_yake[0]]
+    fake_llm = _FakeTaggingLLMClient(tags=ai_tags)
+    failing_llm = _FakeTaggingLLMClient(fail=True)
+
+    # 2. Global ingestion with tagging_method="both"
+    g_cfg = await client.post(
+        "/api/v1/admin/ai-configs",
+        json={
+            "name": "Global Tag LLM",
+            "provider": "openai",
+            "model_name": "gpt-4o-mini",
+            "api_key": "sk-global-both",
+            "is_default": True,
+        },
+        headers=alice_headers,
+    )
+    assert g_cfg.status_code == 201
+    g_cfg_id = g_cfg.json()["id"]
+
+    sys_patch = await client.patch(
+        "/api/v1/admin/ai-settings",
+        json={
+            "default_global_ai_config_id": g_cfg_id,
+            "tagging_method": "both",
+            "tagging_ai_config_id": g_cfg_id,
+            "tagging_model_override": "gpt-4o-mini",
+            "tagging_max_tags": 3,
+        },
+        headers=alice_headers,
+    )
+    assert sys_patch.status_code == 200
+    assert sys_patch.json()["tagging_method"] == "both"
+
+    global_tags = await tag_entry_for_global_ingestion(
+        db_session, entry, settings=test_settings, llm_client=fake_llm
+    )
+    assert global_tags == merge_ai_and_yake_tags(ai_tags, expected_yake, max_tags_per_source=3)
+    assert len(global_tags) == len(set(global_tags))
+    assert "databases" in global_tags
+    for yt in expected_yake:
+        assert yt in global_tags
+
+    global_fallback = await tag_entry_for_global_ingestion(
+        db_session, entry, settings=test_settings, llm_client=failing_llm
+    )
+    assert global_fallback == expected_yake
+
+    # 3. Managed AI group with tagging_method="both" reports "both:<override>"
+    grp_res = await client.post(
+        "/api/v1/admin/ai-groups",
+        json={
+            "name": "both-group",
+            "ai_config_id": g_cfg_id,
+            "tagging_method": "both",
+            "tagging_ai_config_id": g_cfg_id,
+            "tagging_model_override": "qwen-tag",
+        },
+        headers=alice_headers,
+    )
+    assert grp_res.status_code == 201
+    grp_id = grp_res.json()["id"]
+    assign_bob = await client.patch(
+        f"/api/v1/admin/users/{bob.id}/ai-management",
+        json={"ai_managed_by_admin": True, "ai_group_id": grp_id},
+        headers=alice_headers,
+    )
+    assert assign_bob.status_code == 200
+    assert assign_bob.json()["ai_group_name"] == "both-group"
+    bob_me = await client.get("/api/v1/auth/me", headers=bob_headers)
+    assert bob_me.status_code == 200
+    assert bob_me.json()["effective_tagging_method"] == "both:qwen-tag"
+
+    # 4. Independent user (Alice) configures personal "both" mode
+    u_cfg = await client.post(
+        "/api/v1/ai-configs",
+        json={"name": "Alice LLM", "provider": "openai", "model_name": "gpt-4o"},
+        headers=alice_headers,
+    )
+    assert u_cfg.status_code == 201
+    u_cfg_id = u_cfg.json()["id"]
+
+    u_patch = await client.patch(
+        "/api/v1/ai-configs/tagging",
+        json={
+            "tagging_method": "both",
+            "tagging_ai_config_id": u_cfg_id,
+            "tagging_model_override": "gpt-4o-mini",
+            "tagging_max_tags": 3,
+        },
+        headers=alice_headers,
+    )
+    assert u_patch.status_code == 200
+    assert u_patch.json()["tagging_method"] == "both"
+    assert u_patch.json()["effective_method"] == "both:gpt-4o-mini"
+
+    # Single-entry retag returns merged AI + YAKE tags and "both:<model>"
+    app.dependency_overrides[get_entry_retag_llm_client] = lambda: fake_llm
+    single_res = await client.post(f"/api/v1/entries/{entry.id}/retag", headers=alice_headers)
+    assert single_res.status_code == 200
+    assert single_res.json()["method_used"] == "both:gpt-4o-mini"
+    expected_merged = merge_ai_and_yake_tags(ai_tags, expected_yake, max_tags_per_source=3)
+    assert single_res.json()["tags"] == expected_merged
+
+    # Retag recent entries works in "both" mode
+    app.dependency_overrides[get_ai_config_llm_client] = lambda: fake_llm
+    recent_res = await client.post("/api/v1/ai-configs/tagging/retag", headers=alice_headers)
+    assert recent_res.status_code == 200
+    assert recent_res.json()["tagged_count"] == 1
+    alice_state = await db_session.get(UserEntryState, (alice.id, entry.id))
+    assert alice_state is not None and alice_state.ai_tags == expected_merged
+
+    # Batched full retag job works in "both" mode
+    retag_all = await client.post(
+        "/api/v1/ai-configs/tagging/retag-all",
+        json={"batch_size": 5},
+        headers=alice_headers,
+    )
+    assert retag_all.status_code == 202
+    assert retag_all.json()["method_label"] == "both:gpt-4o-mini"
+    cycles = await run_retag_cycle(db_manager, settings=test_settings, llm_client=fake_llm)
+    assert len(cycles) == 1
+    assert cycles[0].status == "completed"
+    await db_session.refresh(alice_state)
+    assert alice_state.ai_tags == expected_merged
+
+    # AI failure under "both" falls back cleanly to YAKE
+    app.dependency_overrides[get_entry_retag_llm_client] = lambda: failing_llm
+    fb_res = await client.post(f"/api/v1/entries/{entry.id}/retag", headers=alice_headers)
+    assert fb_res.status_code == 200
+    assert fb_res.json()["method_used"] == "yake (fallback)"
+    assert fb_res.json()["tags"] == expected_yake
+
+    # Deleting the referenced AI config resets tagging_method from "both" to "default"
+    del_res = await client.delete(f"/api/v1/ai-configs/{u_cfg_id}", headers=alice_headers)
+    assert del_res.status_code == 204
+    after_del = await client.get("/api/v1/ai-configs/tagging", headers=alice_headers)
+    assert after_del.status_code == 200
+    assert after_del.json()["tagging_method"] == "default"

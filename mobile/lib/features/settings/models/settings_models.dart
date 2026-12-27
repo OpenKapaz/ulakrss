@@ -66,7 +66,7 @@ class UserTaggingSettings {
   });
 
   final bool managedByAdmin;
-  final String taggingMethod; // "default" | "yake" | "ai"
+  final String taggingMethod; // "default" | "yake" | "ai" | "both"
   final String? taggingAiConfigId;
   final String? taggingModelOverride;
   final int taggingMaxTags;

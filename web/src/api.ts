@@ -273,7 +273,7 @@ export interface AIConfigTestResult {
 
 export interface UserTaggingSettings {
   managed_by_admin: boolean;
-  tagging_method: "default" | "yake" | "ai";
+  tagging_method: "default" | "yake" | "ai" | "both";
   tagging_ai_config_id: string | null;
   tagging_model_override: string | null;
   tagging_max_tags: number;
@@ -294,7 +294,7 @@ export interface GlobalAIConfig {
 
 export interface SystemAISettings {
   default_global_ai_config_id: string | null;
-  tagging_method: "yake" | "ai";
+  tagging_method: "yake" | "ai" | "both";
   tagging_ai_config_id: string | null;
   tagging_model_override: string | null;
   tagging_max_tags: number;
@@ -306,7 +306,7 @@ export interface AIGroup {
   name: string;
   description: string | null;
   ai_config_id: string | null;
-  tagging_method: "inherit" | "yake" | "ai";
+  tagging_method: "inherit" | "yake" | "ai" | "both";
   tagging_ai_config_id: string | null;
   tagging_model_override: string | null;
   member_count: number;
@@ -632,7 +632,7 @@ export class UlakClient {
 
   updateAdminAISettings(payload: {
     default_global_ai_config_id?: string | null;
-    tagging_method?: "yake" | "ai";
+    tagging_method?: "yake" | "ai" | "both";
     tagging_ai_config_id?: string | null;
     tagging_model_override?: string | null;
     tagging_max_tags?: number;
@@ -661,7 +661,7 @@ export class UlakClient {
     name: string;
     description?: string | null;
     ai_config_id?: string | null;
-    tagging_method?: "inherit" | "yake" | "ai";
+    tagging_method?: "inherit" | "yake" | "ai" | "both";
     tagging_ai_config_id?: string | null;
     tagging_model_override?: string | null;
   }): Promise<AIGroup> {
@@ -677,7 +677,7 @@ export class UlakClient {
       name?: string;
       description?: string | null;
       ai_config_id?: string | null;
-      tagging_method?: "inherit" | "yake" | "ai";
+      tagging_method?: "inherit" | "yake" | "ai" | "both";
       tagging_ai_config_id?: string | null;
       tagging_model_override?: string | null;
     },
@@ -986,7 +986,7 @@ export class UlakClient {
   }
 
   updateUserTaggingSettings(payload: {
-    tagging_method?: "default" | "yake" | "ai";
+    tagging_method?: "default" | "yake" | "ai" | "both";
     tagging_ai_config_id?: string | null;
     tagging_model_override?: string | null;
     tagging_max_tags?: number;
