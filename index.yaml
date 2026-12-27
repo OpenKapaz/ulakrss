@@ -5,6 +5,56 @@ entries:
       artifacthub.io/category: ai-machine-learning
       artifacthub.io/changes: |
         - kind: added
+          description: Added combined Both (YAKE + AI) tagging mode across backend global policy, AI groups, user settings, ingestion, retag flows, Web UI, and Flutter mobile
+        - kind: added
+          description: Added full editing support for existing AI agents and global AI providers (renaming provider labels, rotating encrypted API keys, and removing stored API keys) across backend, Web UI, and Flutter mobile
+      artifacthub.io/containsSecurityUpdates: "false"
+      artifacthub.io/images: |
+        - name: ulakrss
+          image: ghcr.io/openkapaz/ulakrss:1.1.0-beta.5
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Source
+          url: https://github.com/OpenKapaz/ulakrss
+        - name: Documentation
+          url: https://github.com/OpenKapaz/ulakrss/blob/main/charts/ulakrss/README.md
+        - name: Issues
+          url: https://github.com/OpenKapaz/ulakrss/issues
+      artifacthub.io/prerelease: "true"
+    apiVersion: v2
+    appVersion: 1.1.0-beta.5
+    created: "2026-12-27T19:57:37.933445651Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: oci://registry-1.docker.io/bitnamicharts
+      version: 16.x.x
+    description: Self-hostable, multi-user RSS reader and AI-powered news intelligence
+      hub
+    digest: 180c4e8b3c973186446e43e651534e04a0b7cf00599df17e46061dc1934551da
+    home: https://github.com/OpenKapaz/ulakrss
+    icon: https://raw.githubusercontent.com/OpenKapaz/ulakrss/main/web/public/logo-mark.png
+    keywords:
+    - rss
+    - ai
+    - mcp
+    - fastapi
+    - weasyprint
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: OpenKapaz
+      url: https://github.com/OpenKapaz
+    name: ulakrss
+    sources:
+    - https://github.com/OpenKapaz/ulakrss
+    type: application
+    urls:
+    - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-1.1.0-beta.5/ulakrss-1.1.0-beta.5.tgz
+    version: 1.1.0-beta.5
+  - annotations:
+      artifacthub.io/category: ai-machine-learning
+      artifacthub.io/changes: |
+        - kind: added
           description: Added single-article retag (POST /api/v1/entries/{entry_id}/retag + Reader Retag button) using the user's active YAKE or AI policy with automatic YAKE fallback
         - kind: added
           description: Added queued batched full-library retagging (Alembic migration 0003_retag_jobs, POST /api/v1/ai-configs/tagging/retag-all, worker batching with cursor checkpointing, Action Queue visibility + cancellation, and Settings Queue Full Retag button)
@@ -807,4 +857,4 @@ entries:
     urls:
     - https://github.com/OpenKapaz/ulakrss/releases/download/ulakrss-0.3.0-alpha/ulakrss-0.3.0-alpha.tgz
     version: 0.3.0-alpha
-generated: "2026-12-27T17:49:09.145031825Z"
+generated: "2026-12-27T19:57:37.933552141Z"
