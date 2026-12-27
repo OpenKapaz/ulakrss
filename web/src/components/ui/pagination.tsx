@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MoreHorizontal } from "lucide-react";
 import * as React from "react";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -59,10 +59,32 @@ const PaginationLink = ({
 );
 PaginationLink.displayName = "PaginationLink";
 
+type PaginationNavButtonProps = React.ComponentProps<typeof PaginationLink> & {
+  label?: string;
+};
+
+const PaginationFirst = ({
+  className,
+  label = "First",
+  ...props
+}: PaginationNavButtonProps) => (
+  <PaginationLink
+    aria-label="Go to first page"
+    size="sm"
+    className={cn("gap-1 pl-2 pr-2", className)}
+    {...props}
+  >
+    <ChevronsLeft className="size-3.5" />
+    {label && <span>{label}</span>}
+  </PaginationLink>
+);
+PaginationFirst.displayName = "PaginationFirst";
+
 const PaginationPrevious = ({
   className,
+  label = "Previous",
   ...props
-}: React.ComponentProps<typeof PaginationLink>) => (
+}: PaginationNavButtonProps) => (
   <PaginationLink
     aria-label="Go to previous page"
     size="sm"
@@ -70,26 +92,44 @@ const PaginationPrevious = ({
     {...props}
   >
     <ChevronLeft className="size-3.5" />
-    <span>Previous</span>
+    {label && <span>{label}</span>}
   </PaginationLink>
 );
 PaginationPrevious.displayName = "PaginationPrevious";
 
 const PaginationNext = ({
   className,
+  label = "Next",
   ...props
-}: React.ComponentProps<typeof PaginationLink>) => (
+}: PaginationNavButtonProps) => (
   <PaginationLink
     aria-label="Go to next page"
     size="sm"
     className={cn("gap-1 pl-2.5 pr-2", className)}
     {...props}
   >
-    <span>Next</span>
+    {label && <span>{label}</span>}
     <ChevronRight className="size-3.5" />
   </PaginationLink>
 );
 PaginationNext.displayName = "PaginationNext";
+
+const PaginationLast = ({
+  className,
+  label = "Last",
+  ...props
+}: PaginationNavButtonProps) => (
+  <PaginationLink
+    aria-label="Go to last page"
+    size="sm"
+    className={cn("gap-1 pl-2 pr-2", className)}
+    {...props}
+  >
+    {label && <span>{label}</span>}
+    <ChevronsRight className="size-3.5" />
+  </PaginationLink>
+);
+PaginationLast.displayName = "PaginationLast";
 
 const PaginationEllipsis = ({ className, ...props }: React.ComponentProps<"span">) => (
   <span
@@ -107,7 +147,9 @@ export {
   Pagination,
   PaginationContent,
   PaginationEllipsis,
+  PaginationFirst,
   PaginationItem,
+  PaginationLast,
   PaginationLink,
   PaginationNext,
   PaginationPrevious,

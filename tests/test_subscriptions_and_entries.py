@@ -160,6 +160,7 @@ async def test_entries_cursor_pagination_fts5_search_and_user_isolation(
         page = await client.get("/api/v1/entries", params=params, headers=alice_headers)
         assert page.status_code == 200
         payload = page.json()
+        assert payload["total_count"] == 5
         pages += 1
         collected_ids.extend(item["id"] for item in payload["items"])
         if not payload["has_more"]:
@@ -232,3 +233,54 @@ async def test_entries_cursor_pagination_fts5_search_and_user_isolation(
     )
     assert len(starred.json()["items"]) == 1
     assert starred.json()["items"][0]["id"] == target_id
+
+    # 4. Page-number jump pagination matches exact cursor ordering and reports total_count
+    paged_ids: list[str] = []
+    for p_num in (1, 2, 3):
+        resp = await client.get(
+            "/api/v1/entries",
+            params={"limit": 2, "page": p_num},
+            headers=alice_headers,
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total_count"] == 5
+        assert body["has_more"] is (p_num < 3)
+        paged_ids.extend(item["id"] for item in body["items"])
+
+    assert paged_ids == collected_ids
+
+    out_of_range = await client.get(
+        "/api/v1/entries",
+        params={"limit": 2, "page": 99},
+        headers=alice_headers,
+    )
+    assert out_of_range.status_code == 200
+    assert out_of_range.json()["items"] == []
+    assert out_of_range.json()["has_more"] is False
+    assert out_of_range.json()["total_count"] == 5
+
+    # Search and tag-filtered responses include total_count and support page jumping
+    entries_a[0].tags = ["alpha"]
+    entries_a[1].tags = ["alpha"]
+    entries_a[2].tags = ["alpha"]
+    await db_session.commit()
+
+    tag_page = await client.get(
+        "/api/v1/entries",
+        params={"limit": 2, "page": 2, "tags": "alpha"},
+        headers=alice_headers,
+    )
+    assert tag_page.status_code == 200
+    assert tag_page.json()["total_count"] == 3
+    assert len(tag_page.json()["items"]) == 1
+    assert tag_page.json()["has_more"] is False
+
+    q_page = await client.get(
+        "/api/v1/entries",
+        params={"limit": 1, "page": 1, "q": "quantum"},
+        headers=alice_headers,
+    )
+    assert q_page.status_code == 200
+    assert q_page.json()["total_count"] == 1
+    assert q_page.json()["has_more"] is False

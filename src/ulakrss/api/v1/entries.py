@@ -65,6 +65,7 @@ def _row_to_entry_read(
 async def list_entries(
     limit: int = Query(default=20, ge=1, le=100),
     cursor: str | None = Query(default=None),
+    page: int | None = Query(default=None, ge=1, le=10000),
     feed_id: UUID | None = Query(default=None),
     niche_id: UUID | None = Query(default=None),
     category: str | None = Query(default=None, max_length=128),
@@ -98,11 +99,13 @@ async def list_entries(
         scoped_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
 
     if not scoped_feed_ids:
-        return CursorPage(items=[], next_cursor=None, has_more=False)
+        return CursorPage(items=[], next_cursor=None, has_more=False, total_count=0)
     if feed_id is not None and feed_id not in scoped_feed_ids:
-        return CursorPage(items=[], next_cursor=None, has_more=False)
+        return CursorPage(items=[], next_cursor=None, has_more=False, total_count=0)
 
     if q:
+        offset = ((page or 1) - 1) * limit
+        search_limit = min(max(offset + limit + 1, 500), 1000)
         search_repo = get_search_repository(session)
         matched_ids = await search_repo.search_entry_ids(
             session,
@@ -110,10 +113,10 @@ async def list_entries(
             query=q,
             feed_id=feed_id,
             feed_ids=scoped_feed_ids,
-            limit=limit * 3 if normalized_tags else limit,
+            limit=search_limit,
         )
         if not matched_ids:
-            return CursorPage(items=[], next_cursor=None, has_more=False)
+            return CursorPage(items=[], next_cursor=None, has_more=False, total_count=0)
 
         stmt = (
             select(Entry, Feed, Subscription, UserEntryState)
@@ -155,9 +158,16 @@ async def list_entries(
             ):
                 continue
             ordered_items.append(_row_to_entry_read(*row))
-            if len(ordered_items) >= limit:
-                break
-        return CursorPage(items=ordered_items, next_cursor=None, has_more=False)
+
+        total_count = len(ordered_items)
+        page_items = ordered_items[offset : offset + limit]
+        has_more = offset + limit < total_count
+        return CursorPage(
+            items=page_items,
+            next_cursor=None,
+            has_more=has_more,
+            total_count=total_count,
+        )
 
     stmt = (
         select(Entry, Feed, Subscription, UserEntryState)
@@ -178,46 +188,97 @@ async def list_entries(
         )
         .where(Entry.feed_id.in_(scoped_feed_ids))
     )
+    count_stmt = (
+        select(func.count(Entry.id))
+        .select_from(Entry)
+        .join(Feed, Feed.id == Entry.feed_id)
+        .outerjoin(
+            Subscription,
+            and_(
+                Subscription.feed_id == Entry.feed_id,
+                Subscription.user_id == auth.user.id,
+            ),
+        )
+        .outerjoin(
+            UserEntryState,
+            and_(
+                UserEntryState.entry_id == Entry.id,
+                UserEntryState.user_id == auth.user.id,
+            ),
+        )
+        .where(Entry.feed_id.in_(scoped_feed_ids))
+    )
 
     if feed_id is not None:
         stmt = stmt.where(Entry.feed_id == feed_id)
+        count_stmt = count_stmt.where(Entry.feed_id == feed_id)
     if category is not None:
         stmt = stmt.where(Subscription.category == category)
+        count_stmt = count_stmt.where(Subscription.category == category)
     if unread_only:
-        stmt = stmt.where(
-            or_(UserEntryState.is_read.is_(None), UserEntryState.is_read.is_(False))
-        )
+        unread_clause = or_(UserEntryState.is_read.is_(None), UserEntryState.is_read.is_(False))
+        stmt = stmt.where(unread_clause)
+        count_stmt = count_stmt.where(unread_clause)
     if starred_only:
         stmt = stmt.where(UserEntryState.is_starred.is_(True))
+        count_stmt = count_stmt.where(UserEntryState.is_starred.is_(True))
 
-    if cursor:
-        try:
-            cursor_published_at, cursor_id = decode_entry_cursor(cursor)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-            ) from exc
-        stmt = stmt.where(
-            or_(
-                Entry.published_at < cursor_published_at,
-                and_(Entry.published_at == cursor_published_at, Entry.id < cursor_id),
-            )
-        )
-
-    stmt = stmt.order_by(Entry.published_at.desc(), Entry.id.desc())
+    ordered_stmt = stmt.order_by(Entry.published_at.desc(), Entry.id.desc())
     if normalized_tags:
-        # Dialect-safe filtering preserving cursor pagination across SQLite and PostgreSQL.
-        all_rows = (await session.execute(stmt)).all()
-        matched_rows = [
+        # Dialect-safe filtering preserving cursor/page pagination across SQLite and PostgreSQL.
+        all_rows = (await session.execute(ordered_stmt)).all()
+        all_matched = [
             row
             for row in all_rows
             if set(_effective_entry_tags(row[0], row[3])) & normalized_tags
         ]
-        has_more = len(matched_rows) > limit
-        page_rows = matched_rows[:limit]
+        total_count = len(all_matched)
+        if cursor:
+            try:
+                cursor_published_at, cursor_id = decode_entry_cursor(cursor)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+            cursor_stmt = ordered_stmt.where(
+                or_(
+                    Entry.published_at < cursor_published_at,
+                    and_(Entry.published_at == cursor_published_at, Entry.id < cursor_id),
+                )
+            )
+            cursor_rows = (await session.execute(cursor_stmt)).all()
+            cursor_matched = [
+                row
+                for row in cursor_rows
+                if set(_effective_entry_tags(row[0], row[3])) & normalized_tags
+            ]
+            has_more = len(cursor_matched) > limit
+            page_rows = cursor_matched[:limit]
+        else:
+            offset = ((page or 1) - 1) * limit
+            page_rows = all_matched[offset : offset + limit]
+            has_more = offset + limit < total_count
     else:
-        rows = (await session.execute(stmt.limit(limit + 1))).all()
+        total_count = int((await session.execute(count_stmt)).scalar_one())
+        if cursor:
+            try:
+                cursor_published_at, cursor_id = decode_entry_cursor(cursor)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+            cursor_stmt = ordered_stmt.where(
+                or_(
+                    Entry.published_at < cursor_published_at,
+                    and_(Entry.published_at == cursor_published_at, Entry.id < cursor_id),
+                )
+            )
+            rows = (await session.execute(cursor_stmt.limit(limit + 1))).all()
+        else:
+            offset = ((page or 1) - 1) * limit
+            rows = (await session.execute(ordered_stmt.offset(offset).limit(limit + 1))).all()
         has_more = len(rows) > limit
         page_rows = rows[:limit]
 
@@ -228,7 +289,12 @@ async def list_entries(
         last_entry = page_rows[-1][0]
         next_cursor = encode_entry_cursor(last_entry.published_at, last_entry.id)
 
-    return CursorPage(items=items, next_cursor=next_cursor, has_more=has_more)
+    return CursorPage(
+        items=items,
+        next_cursor=next_cursor,
+        has_more=has_more,
+        total_count=total_count,
+    )
 
 
 @router.get("/tags", response_model=list[TagCountRead])

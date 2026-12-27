@@ -31,6 +31,7 @@ class CursorPage[T](BaseModel):
     items: list[T]
     next_cursor: str | None = None
     has_more: bool = False
+    total_count: int | None = None
 
 
 def encode_entry_cursor(published_at: datetime, entry_id: UUID) -> str:
