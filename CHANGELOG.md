@@ -4,6 +4,12 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0-beta.5] - 2026-12-27
+
+### Added
+- **Combined YAKE + AI Tagging Mode (`"both"`):** Added `"both"` (**Both (YAKE + AI)**) across backend global system policy, AI groups, user settings, ingestion, single-article retag, recent retag, and batched full retag, combining up to `max_tags` from each source (AI first, deduplicated case-insensitively) with automatic YAKE fallback on AI errors, plus Web UI (`SettingsView`, `AdminView`) and Flutter mobile (`AiSettingsScreen`) controls (#70).
+- **Edit AI Agent Labels & Rotate/Clear API Keys:** Added full editing support for existing user BYOK AI agents and admin Global AI Providers — renaming labels, updating endpoints/models/default flag, rotating encrypted API keys (trimmed, blank keeps existing), or removing stored keys — via shadcn `Dialog` modals in Web UI and `_AiConfigEditorSheet` in Flutter mobile, with backend trimming and `422` rejection for blank global provider labels (#71).
+
 ## [1.1.0-beta.4] - 2026-12-27
 
 ### Added
