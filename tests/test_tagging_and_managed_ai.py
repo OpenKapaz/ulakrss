@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 import httpx
+import litellm
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,14 +25,20 @@ from ulakrss.db.models import (
     Feed,
     GlobalAIConfig,
     Subscription,
+    SystemSettings,
     User,
+    UserAIConfig,
     UserEntryState,
 )
 from ulakrss.schemas.ai import DashboardDigest
 from ulakrss.services.ai.dashboards import AIConfigMissingError, resolve_user_ai_config
-from ulakrss.services.ai.llm import LLMServiceError, ResolvedLLMConfig
+from ulakrss.services.ai.llm import LiteLLMClient, LLMServiceError, ResolvedLLMConfig
 from ulakrss.services.poller import poll_feed
-from ulakrss.services.tagging import extract_tags_yake, tag_entry_for_global_ingestion
+from ulakrss.services.tagging import (
+    extract_tags_yake,
+    retag_entries_for_user,
+    tag_entry_for_global_ingestion,
+)
 
 
 class _FakeTaggingLLMClient:
@@ -427,3 +437,179 @@ async def test_global_ai_groups_tagging_and_managed_user_lockout(
     assert rem == []
     with pytest.raises(AIConfigMissingError, match="managed by an administrator"):
         await resolve_user_ai_config(db_session, user_id=bob.id, settings=test_settings)
+
+
+async def test_litellm_generate_tags_disables_thinking_and_validates_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+    responses: list[str] = [
+        '<think>Internal reasoning...</think>{"tags": ["ai", 123, null, {"bad": 1}, " linux "]}',
+        '{"tags": "not-a-list"}',
+        '{"tags": ["rust", "compilers"]}',
+        '{"tags": ["cloud"]}',
+        '{"tags": ["security"]}',
+    ]
+    fail_first_with_bad_request = {"enabled": False}
+
+    class _FakeResp:
+        def __init__(self, body: str) -> None:
+            class _Choice:
+                class _Msg:
+                    content = body
+
+                message = _Msg()
+
+            self.choices = [_Choice()]
+
+    async def fake_acompletion(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        if fail_first_with_bad_request["enabled"]:
+            fail_first_with_bad_request["enabled"] = False
+            raise litellm.BadRequestError(
+                message="Unsupported parameter: chat_template_kwargs",
+                model=kwargs["model"],
+                llm_provider="openai",
+            )
+        return _FakeResp(responses.pop(0))
+
+    async def allow_dns(_host: str, _port: int) -> list[str]:
+        return ["10.20.0.5"]
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    settings = Settings(
+        encryption_key=SecretStr(Fernet.generate_key().decode()),
+        llm_allowed_private_endpoints="http://llama.internal:8080",
+    )
+    client = LiteLLMClient(settings=settings, resolver=allow_dns)
+
+    # 1. openai_compatible sends extra_body to disable thinking, strips <think>, validates list[str]
+    local_cfg = ResolvedLLMConfig(
+        provider="openai_compatible",
+        model_name="qwen4-35b-a3b",
+        litellm_model="openai/qwen4-35b-a3b",
+        base_url="http://llama.internal:8080",
+    )
+    tags = await client.generate_tags(local_cfg, system_prompt="sys", user_prompt="usr")
+    assert tags == ["ai", "linux"]
+    assert calls[-1]["temperature"] == 0.0
+    assert calls[-1]["max_tokens"] == 160
+    assert calls[-1]["response_format"] == {"type": "json_object"}
+    assert calls[-1]["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+
+    # 2. Non-list "tags" value returns []
+    bad_shape_tags = await client.generate_tags(local_cfg, system_prompt="sys", user_prompt="usr")
+    assert bad_shape_tags == []
+
+    # 3. Official cloud providers do NOT receive extra_body
+    openai_cfg = ResolvedLLMConfig(
+        provider="openai",
+        model_name="gpt-4o-mini",
+        litellm_model="openai/gpt-4o-mini",
+    )
+    assert await client.generate_tags(openai_cfg, system_prompt="sys", user_prompt="usr") == [
+        "rust",
+        "compilers",
+    ]
+    assert "extra_body" not in calls[-1]
+
+    anthropic_cfg = ResolvedLLMConfig(
+        provider="anthropic",
+        model_name="claude-haiku-4-5",
+        litellm_model="anthropic/claude-haiku-4-5",
+    )
+    assert await client.generate_tags(anthropic_cfg, system_prompt="sys", user_prompt="usr") == [
+        "cloud"
+    ]
+    assert "extra_body" not in calls[-1]
+
+    # 4. BadRequestError retries once without extra_body for custom OpenAI-compatible proxies
+    fail_first_with_bad_request["enabled"] = True
+    openai_custom_cfg = ResolvedLLMConfig(
+        provider="openai",
+        model_name="qwen4-35b-a3b",
+        litellm_model="openai/qwen4-35b-a3b",
+        base_url="http://llama.internal:8080/v1",
+    )
+    retried = await client.generate_tags(openai_custom_cfg, system_prompt="sys", user_prompt="usr")
+    assert retried == ["security"]
+    assert "extra_body" in calls[-2]
+    assert "extra_body" not in calls[-1]
+
+
+async def test_ai_tagging_falls_back_to_yake_on_malformed_json(
+    db_session: AsyncSession,
+    test_settings: Settings,
+    alice: User,
+) -> None:
+    feed = Feed(url="https://fallback.example.com/feed.xml", title="Fallback Feed")
+    db_session.add(feed)
+    await db_session.flush()
+    db_session.add(Subscription(user_id=alice.id, feed_id=feed.id))
+    entry = Entry(
+        feed_id=feed.id,
+        guid="fb-1",
+        title="Kubernetes Scheduler Performance Benchmarks",
+        url="https://fallback.example.com/post-1",
+        content_html="<p>Kubernetes scheduler latency improved significantly.</p>",
+        content_text="Kubernetes scheduler latency improved significantly in latest release.",
+        published_at=datetime.now(UTC),
+    )
+    db_session.add(entry)
+    global_cfg = GlobalAIConfig(
+        name="Local Qwen",
+        provider="openai_compatible",
+        model_name="qwen4-35b-a3b",
+        base_url="http://llama.internal:8080",
+        is_default=True,
+    )
+    db_session.add(global_cfg)
+    await db_session.flush()
+    db_session.add(
+        SystemSettings(
+            id="default",
+            default_global_ai_config_id=global_cfg.id,
+            tagging_method="ai",
+            tagging_ai_config_id=global_cfg.id,
+            tagging_max_tags=4,
+        )
+    )
+    db_session.add(
+        UserAIConfig(
+            user_id=alice.id,
+            name="Personal Qwen",
+            provider="openai_compatible",
+            model_name="qwen4-35b-a3b",
+            base_url="http://llama.internal:8080",
+            is_default=True,
+        )
+    )
+    alice.tagging_method = "ai"
+    alice.tagging_max_tags = 4
+    await db_session.commit()
+
+    expected_yake = extract_tags_yake(entry.title, entry.content_text, max_tags=4)
+    assert expected_yake
+
+    # Global tagging falls back to YAKE on LLMServiceError (e.g., invalid JSON)
+    global_tags = await tag_entry_for_global_ingestion(
+        db_session,
+        entry,
+        settings=test_settings,
+        llm_client=_FakeTaggingLLMClient(fail=True),
+    )
+    assert global_tags == expected_yake
+    assert entry.tags == expected_yake
+
+    # User tagging also falls back to YAKE on LLMServiceError
+    count = await retag_entries_for_user(
+        db_session,
+        alice,
+        limit=10,
+        settings=test_settings,
+        llm_client=_FakeTaggingLLMClient(fail=True),
+    )
+    assert count == 1
+    state = await db_session.get(UserEntryState, (alice.id, entry.id))
+    assert state is not None
+    assert state.ai_tags == expected_yake

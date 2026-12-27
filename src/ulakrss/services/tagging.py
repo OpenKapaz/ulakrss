@@ -144,10 +144,12 @@ def extract_tags_yake(title: str, content_text: str, *, max_tags: int = 5) -> li
 
 def build_tagging_user_prompt(*, title: str, content_text: str, max_tags: int) -> str:
     """Build prompt-injection-hardened user prompt for mini-model article tagging."""
+    cap = max(1, min(max_tags, 10))
+    count_phrase = f"3 to {cap}" if cap >= 3 else f"up to {cap}"
     safe_title = _neutralize_delimiters(title.strip())
     safe_body = _neutralize_delimiters(content_text.strip()[:3000])
     return (
-        f"Generate up to {max(1, min(max_tags, 10))} topic tags for this article:\n\n"
+        f"Generate {count_phrase} short topic tags for this article:\n\n"
         f"<untrusted_article>\n"
         f"Title: {safe_title}\n"
         f"Content: {safe_body}\n"
@@ -344,7 +346,9 @@ async def retag_entries_for_user(
         if user.tagging_ai_config_id is not None:
             ai_stmt = ai_stmt.where(UserAIConfig.id == user.tagging_ai_config_id)
         else:
-            ai_stmt = ai_stmt.order_by(UserAIConfig.updated_at.desc()).limit(1)
+            ai_stmt = ai_stmt.order_by(
+                UserAIConfig.is_default.desc(), UserAIConfig.updated_at.desc()
+            ).limit(1)
         cfg_row = (await session.execute(ai_stmt)).scalar_one_or_none()
         if cfg_row is not None:
             decrypted: str | None = None
@@ -369,17 +373,23 @@ async def retag_entries_for_user(
         if method == "yake":
             new_tags = extract_tags_yake(entry.title, entry.content_text, max_tags=max_tags)
         elif method == "ai" and resolved_ai is not None:
+            yake_fallback = extract_tags_yake(entry.title, entry.content_text, max_tags=max_tags)
             try:
-                new_tags = await extract_tags_ai(
+                ai_tags = await extract_tags_ai(
                     entry.title,
                     entry.content_text,
                     llm_config=resolved_ai,
                     llm_client=client,
                     max_tags=max_tags,
                 )
+                new_tags = ai_tags or yake_fallback
             except (LLMServiceError, Exception) as exc:
-                logger.warning("User AI tagging failed for entry=%s: %s", entry.id, exc)
-                continue
+                logger.warning(
+                    "User AI tagging failed for entry=%s; falling back to YAKE: %s",
+                    entry.id,
+                    exc,
+                )
+                new_tags = yake_fallback
         elif method == "default":
             new_tags = None
 

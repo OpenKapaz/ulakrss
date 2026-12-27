@@ -31,10 +31,20 @@ _UUID_RE = re.compile(_UUID_PATTERN)
 _ENTRY_ID_ATTR_RE = re.compile(rf'entry_id="({_UUID_PATTERN})"')
 _CITATIONS_BRACKET_RE = re.compile(r"\[citations:\s*([^\]]+)\]")
 _HEX_ONLY_RE = re.compile(r"^[0-9a-fA-F\-\s]+$")
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _LITELLM_SSRF_GUARD_INSTALLED = False
 _OPENAI_V1_PROVIDERS = frozenset(
     {"openai", "openai_compatible", "vllm", "litellm", "groq", "deepseek", "xai"}
 )
+_TAGGING_DISABLE_THINKING_PROVIDERS = frozenset({"openai_compatible", "vllm", "litellm"})
+
+
+def _should_disable_thinking_for_tagging(config: ResolvedLLMConfig) -> bool:
+    """Return True for OpenAI-compatible/local endpoints supporting chat_template_kwargs."""
+    provider = config.provider.strip().lower()
+    if provider in _TAGGING_DISABLE_THINKING_PROVIDERS:
+        return True
+    return provider in _OPENAI_V1_PROVIDERS and bool(config.base_url and config.base_url.strip())
 
 
 def normalize_llm_base_url(provider: str, base_url: str | None) -> str | None:
@@ -525,8 +535,10 @@ class LiteLLMClient:
             ],
             "response_format": {"type": "json_object"},
             "max_tokens": 160,
-            "temperature": 0.1,
+            "temperature": 0.0,
         }
+        if _should_disable_thinking_for_tagging(config):
+            kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
         if config.api_key:
             kwargs["api_key"] = config.api_key
         if config.base_url:
@@ -535,7 +547,13 @@ class LiteLLMClient:
         allowed_token = _ACTIVE_ALLOWED_ENDPOINTS_VAR.set(allowed)
         resolver_token = _ACTIVE_RESOLVER_VAR.set(self._resolver)
         try:
-            response = await litellm.acompletion(**kwargs)
+            try:
+                response = await litellm.acompletion(**kwargs)
+            except litellm.BadRequestError:
+                if "extra_body" not in kwargs:
+                    raise
+                retry_kwargs = {k: v for k, v in kwargs.items() if k != "extra_body"}
+                response = await litellm.acompletion(**retry_kwargs)
         except SSRFBlockedError as exc:
             raise LLMServiceError(f"LLM endpoint blocked by outbound policy: {exc}") from exc
         except Exception as exc:
@@ -557,8 +575,12 @@ class LiteLLMClient:
         if not content or not isinstance(content, str):
             return []
 
-        data = _extract_json_object(content)
+        cleaned_content = _THINK_BLOCK_RE.sub("", content).strip()
+        if not cleaned_content:
+            return []
+
+        data = _extract_json_object(cleaned_content)
         raw_tags = data.get("tags")
         if not isinstance(raw_tags, list):
             return []
-        return [str(item) for item in raw_tags if isinstance(item, str)]
+        return [item.strip() for item in raw_tags if isinstance(item, str) and item.strip()]
