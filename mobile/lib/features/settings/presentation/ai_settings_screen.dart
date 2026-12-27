@@ -303,13 +303,49 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: <Widget>[
-                                        Text(
-                                          '${cfg.provider}/${cfg.modelName}',
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w700,
+                                        Row(
+                                          children: <Widget>[
+                                            Flexible(
+                                              child: Text(
+                                                cfg.displayLabel,
+                                                style: theme
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                overflow: TextOverflow.ellipsis,
                                               ),
+                                            ),
+                                            if (cfg.isDefault) ...<Widget>[
+                                              const SizedBox(width: 6),
+                                              Chip(
+                                                label: const Text('Default'),
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                padding: EdgeInsets.zero,
+                                                labelStyle: theme
+                                                    .textTheme
+                                                    .labelSmall,
+                                              ),
+                                            ],
+                                          ],
                                         ),
+                                        if (cfg.name != null &&
+                                            cfg.name!.trim().isNotEmpty) ...<
+                                          Widget
+                                        >[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${cfg.provider}/${cfg.modelName}',
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
                                         const SizedBox(height: 2),
                                         Text(
                                           cfg.hasApiKey
@@ -508,17 +544,20 @@ class _AiConfigEditorSheet extends ConsumerStatefulWidget {
 
 class _AiConfigEditorSheetState extends ConsumerState<_AiConfigEditorSheet> {
   final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
   late final TextEditingController _providerController;
   late final TextEditingController _modelController;
   late final TextEditingController _baseUrlController;
   final _apiKeyController = TextEditingController();
   bool _saving = false;
   bool _obscure = true;
+  bool _clearApiKey = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _nameController = TextEditingController(text: widget.existing?.name ?? '');
     _providerController = TextEditingController(
       text: widget.existing?.provider ?? 'openai',
     );
@@ -532,6 +571,7 @@ class _AiConfigEditorSheetState extends ConsumerState<_AiConfigEditorSheet> {
 
   @override
   void dispose() {
+    _nameController.dispose();
     _providerController.dispose();
     _modelController.dispose();
     _baseUrlController.dispose();
@@ -549,6 +589,7 @@ class _AiConfigEditorSheetState extends ConsumerState<_AiConfigEditorSheet> {
       final repo = ref.read(settingsRepositoryProvider);
       if (widget.existing == null) {
         await repo.createAiConfig(
+          name: _nameController.text,
           provider: _providerController.text,
           modelName: _modelController.text,
           baseUrl: _baseUrlController.text,
@@ -557,10 +598,12 @@ class _AiConfigEditorSheetState extends ConsumerState<_AiConfigEditorSheet> {
       } else {
         await repo.updateAiConfig(
           widget.existing!.id,
+          name: _nameController.text,
           provider: _providerController.text,
           modelName: _modelController.text,
           baseUrl: _baseUrlController.text,
-          apiKey: _apiKeyController.text,
+          apiKey: _clearApiKey ? null : _apiKeyController.text,
+          clearApiKey: _clearApiKey,
         );
       }
       if (mounted) {
@@ -602,6 +645,14 @@ class _AiConfigEditorSheetState extends ConsumerState<_AiConfigEditorSheet> {
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Agent label (optional)',
+                    hintText: 'Fast Local Qwen',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
                   controller: _providerController,
                   decoration: const InputDecoration(
                     labelText: 'Provider',
@@ -634,6 +685,7 @@ class _AiConfigEditorSheetState extends ConsumerState<_AiConfigEditorSheet> {
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: _apiKeyController,
+                  enabled: !_clearApiKey,
                   obscureText: _obscure,
                   decoration: InputDecoration(
                     labelText: widget.existing == null
@@ -650,6 +702,20 @@ class _AiConfigEditorSheetState extends ConsumerState<_AiConfigEditorSheet> {
                     ),
                   ),
                 ),
+                if (widget.existing?.hasApiKey == true) ...<Widget>[
+                  const SizedBox(height: 6),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Remove stored API key'),
+                    value: _clearApiKey,
+                    onChanged: (value) {
+                      setState(() {
+                        _clearApiKey = value;
+                        if (value) _apiKeyController.clear();
+                      });
+                    },
+                  ),
+                ],
                 if (_error != null) ...<Widget>[
                   const SizedBox(height: 10),
                   Text(

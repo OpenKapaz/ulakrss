@@ -220,10 +220,11 @@ async def create_ai_config(
             ) from exc
 
     encrypted_key: str | None = None
-    if body.api_key is not None and body.api_key.get_secret_value():
+    raw_key = body.api_key.get_secret_value().strip() if body.api_key is not None else ""
+    if raw_key:
         try:
             box = SecretBox.from_settings(settings)
-            encrypted_key = box.encrypt_secret(body.api_key.get_secret_value())
+            encrypted_key = box.encrypt_secret(raw_key)
         except SecurityConfigError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -315,12 +316,13 @@ async def update_ai_config(
                 ) from exc
         cfg.base_url = next_base_url
     if "api_key" in updates:
-        if body.api_key is None or not body.api_key.get_secret_value():
+        raw_key = body.api_key.get_secret_value().strip() if body.api_key is not None else ""
+        if not raw_key:
             cfg.encrypted_api_key = None
         else:
             try:
                 box = SecretBox.from_settings(settings)
-                cfg.encrypted_api_key = box.encrypt_secret(body.api_key.get_secret_value())
+                cfg.encrypted_api_key = box.encrypt_secret(raw_key)
             except SecurityConfigError as exc:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

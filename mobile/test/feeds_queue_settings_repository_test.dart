@@ -157,5 +157,65 @@ void main() {
       );
       expect(tok.token, 'ulak_created_once');
     });
+
+    test('updates AI config label and rotates or clears API key', () async {
+      final recorded = <Map<String, dynamic>>[];
+      final dio = Dio();
+      dio.httpClientAdapter = CallbackHttpClientAdapter((options) async {
+        if (options.method == 'PATCH' &&
+            options.path == '/api/v1/ai-configs/ai-1') {
+          final body = Map<String, dynamic>.from(
+            options.data as Map<String, dynamic>,
+          );
+          recorded.add(body);
+          return jsonResponse(<String, dynamic>{
+            'id': 'ai-1',
+            'name': body['name'] ?? 'Renamed',
+            'provider': body['provider'],
+            'model_name': body['model_name'],
+            'has_api_key': body['api_key'] != null,
+            'is_default': false,
+            'created_at': '2026-12-20T10:00:00Z',
+            'updated_at': '2026-12-20T10:05:00Z',
+          });
+        }
+        return jsonResponse(
+          <String, String>{'detail': 'Not found'},
+          statusCode: 404,
+        );
+      });
+
+      final repo = SettingsRepository(dio);
+
+      final renamed = await repo.updateAiConfig(
+        'ai-1',
+        name: 'Renamed Label',
+        provider: 'openai',
+        modelName: 'gpt-4o-mini',
+      );
+      expect(renamed.displayLabel, 'Renamed Label');
+      expect(recorded[0]['name'], 'Renamed Label');
+      expect(recorded[0].containsKey('api_key'), isFalse);
+
+      await repo.updateAiConfig(
+        'ai-1',
+        name: 'Renamed Label',
+        provider: 'openai',
+        modelName: 'gpt-4o-mini',
+        apiKey: '  sk-rotated  ',
+      );
+      expect(recorded[1]['api_key'], 'sk-rotated');
+
+      final cleared = await repo.updateAiConfig(
+        'ai-1',
+        name: 'Renamed Label',
+        provider: 'openai',
+        modelName: 'gpt-4o-mini',
+        clearApiKey: true,
+      );
+      expect(cleared.hasApiKey, isFalse);
+      expect(recorded[2].containsKey('api_key'), isTrue);
+      expect(recorded[2]['api_key'], isNull);
+    });
   });
 }
