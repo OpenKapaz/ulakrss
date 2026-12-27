@@ -20,14 +20,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
+import { PaginationControls } from "@/components/PaginationControls";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -366,37 +359,14 @@ export function FeedsView({
         {totalSubPages > 1 && (
           <>
             <Separator />
-            <div className="flex flex-col items-center justify-between gap-2 px-6 py-3 sm:flex-row">
-              <p className="text-xs text-muted-foreground tabular-nums">
-                Showing {(subPage - 1) * PAGE_SIZE + 1}–
-                {Math.min(subPage * PAGE_SIZE, filteredSubs.length)} of {filteredSubs.length}
-              </p>
-              <Pagination className="mx-0 w-auto">
-                <PaginationContent>
-                  <PaginationItem>
-                    <PaginationPrevious
-                      disabled={subPage <= 1}
-                      onClick={() => setSubPage((p) => Math.max(1, p - 1))}
-                    />
-                  </PaginationItem>
-                  {Array.from({ length: totalSubPages }, (_, i) => i + 1).map((pageNum) => (
-                    <PaginationItem key={pageNum}>
-                      <PaginationLink
-                        isActive={pageNum === subPage}
-                        onClick={() => setSubPage(pageNum)}
-                      >
-                        {pageNum}
-                      </PaginationLink>
-                    </PaginationItem>
-                  ))}
-                  <PaginationItem>
-                    <PaginationNext
-                      disabled={subPage >= totalSubPages}
-                      onClick={() => setSubPage((p) => Math.min(totalSubPages, p + 1))}
-                    />
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
+            <div className="px-6 py-3">
+              <PaginationControls
+                currentPage={subPage}
+                totalPages={totalSubPages}
+                totalItems={filteredSubs.length}
+                pageSize={PAGE_SIZE}
+                onPageChange={setSubPage}
+              />
             </div>
           </>
         )}
@@ -437,32 +407,13 @@ export function FeedsView({
             <>
               <Separator />
               <div className="px-6 py-3">
-                <Pagination>
-                  <PaginationContent>
-                    <PaginationItem>
-                      <PaginationPrevious
-                        disabled={sharedPage <= 1}
-                        onClick={() => setSharedPage((p) => Math.max(1, p - 1))}
-                      />
-                    </PaginationItem>
-                    {Array.from({ length: totalSharedPages }, (_, i) => i + 1).map((pageNum) => (
-                      <PaginationItem key={pageNum}>
-                        <PaginationLink
-                          isActive={pageNum === sharedPage}
-                          onClick={() => setSharedPage(pageNum)}
-                        >
-                          {pageNum}
-                        </PaginationLink>
-                      </PaginationItem>
-                    ))}
-                    <PaginationItem>
-                      <PaginationNext
-                        disabled={sharedPage >= totalSharedPages}
-                        onClick={() => setSharedPage((p) => Math.min(totalSharedPages, p + 1))}
-                      />
-                    </PaginationItem>
-                  </PaginationContent>
-                </Pagination>
+                <PaginationControls
+                  currentPage={sharedPage}
+                  totalPages={totalSharedPages}
+                  totalItems={sharedItems.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={setSharedPage}
+                />
               </div>
             </>
           )}

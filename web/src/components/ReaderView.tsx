@@ -35,20 +35,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
+import { PaginationControls } from "@/components/PaginationControls";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+
+const READER_PAGE_SIZE = 25;
 
 interface ReaderViewProps {
   subscriptions: Subscription[];
@@ -71,8 +65,7 @@ export function ReaderView({
 }: ReaderViewProps) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [cursorStack, setCursorStack] = useState<Array<string | null>>([null]);
-  const [hasMore, setHasMore] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshingFeed, setRefreshingFeed] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -125,12 +118,12 @@ export function ReaderView({
   }, []);
 
   const fetchPage = useCallback(
-    async (pageNumber: number, cursor: string | null) => {
+    async (pageNumber: number) => {
       setLoading(true);
       try {
         const page = await apiClient.listEntries({
-          limit: 25,
-          cursor: cursor ?? undefined,
+          limit: READER_PAGE_SIZE,
+          page: pageNumber,
           feed_id: selectedFeedId || undefined,
           niche_id: selectedNicheId || undefined,
           category: selectedCategory || undefined,
@@ -139,16 +132,23 @@ export function ReaderView({
           unread_only: unreadOnly,
           starred_only: starredOnly,
         });
+        const resolvedTotal =
+          page.total_count ??
+          (page.has_more
+            ? pageNumber * READER_PAGE_SIZE + 1
+            : (pageNumber - 1) * READER_PAGE_SIZE + page.items.length);
+
+        if (pageNumber > 1 && page.items.length === 0 && resolvedTotal > 0) {
+          const lastValidPage = Math.max(1, Math.ceil(resolvedTotal / READER_PAGE_SIZE));
+          if (lastValidPage < pageNumber) {
+            await fetchPage(lastValidPage);
+            return;
+          }
+        }
+
         setEntries(page.items);
         setCurrentPage(pageNumber);
-        setHasMore(page.has_more);
-        if (page.has_more && page.next_cursor) {
-          setCursorStack((prev) => {
-            const next = [...prev];
-            next[pageNumber] = page.next_cursor;
-            return next;
-          });
-        }
+        setTotalCount(resolvedTotal);
         if (pageNumber === 1) {
           void loadTags();
         }
@@ -173,15 +173,15 @@ export function ReaderView({
 
   // Reset pagination to page 1 whenever filters or query change.
   useEffect(() => {
-    setCursorStack([null]);
-    void fetchPage(1, null);
+    void fetchPage(1);
   }, [fetchPage]);
 
+  const totalPages = Math.max(1, Math.ceil(totalCount / READER_PAGE_SIZE));
+
   function handleGoToPage(pageNumber: number) {
-    if (pageNumber < 1 || loading) return;
-    const cursor = cursorStack[pageNumber - 1];
-    if (cursor === undefined) return;
-    void fetchPage(pageNumber, cursor);
+    if (loading) return;
+    const clamped = Math.min(Math.max(1, pageNumber), totalPages);
+    void fetchPage(clamped);
   }
 
   function toggleTagFilter(tag: string) {
@@ -309,8 +309,7 @@ export function ReaderView({
       if (selectedCategory) payload.category = selectedCategory;
       const res = await apiClient.bulkMarkRead(payload);
       onNotice(`Marked ${res.updated_count} entries as read.`);
-      setCursorStack([null]);
-      await Promise.all([fetchPage(1, null), onStatsChange()]);
+      await Promise.all([fetchPage(1), onStatsChange()]);
     } catch (err) {
       onNotice((err as Error).message);
     }
@@ -330,8 +329,7 @@ export function ReaderView({
             ? "Feed is already up to date (304 Not Modified)."
             : `Polled feed: ${res.new_entries} new article(s).`,
         );
-        setCursorStack([null]);
-        await Promise.all([fetchPage(1, null), onStatsChange()]);
+        await Promise.all([fetchPage(1), onStatsChange()]);
       }
     } catch (err) {
       onNotice((err as Error).message);
@@ -368,7 +366,6 @@ export function ReaderView({
     }
   }
 
-  const discoveredPages = Math.max(currentPage, cursorStack.length);
   const feedOptions = [
     { value: "", label: `All feeds (${stats.total_unread} unread)` },
     ...subscriptions.map((s) => {
@@ -709,43 +706,15 @@ export function ReaderView({
           </ScrollArea>
           <Separator />
           <div className="p-2">
-            <Pagination>
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    disabled={currentPage <= 1 || loading}
-                    onClick={() => handleGoToPage(currentPage - 1)}
-                  />
-                </PaginationItem>
-                {Array.from({ length: discoveredPages }, (_, idx) => idx + 1)
-                  .slice(Math.max(0, currentPage - 2), currentPage + 1)
-                  .map((pageNum) => (
-                    <PaginationItem key={pageNum}>
-                      <PaginationLink
-                        isActive={pageNum === currentPage}
-                        disabled={loading}
-                        onClick={() => handleGoToPage(pageNum)}
-                      >
-                        {pageNum}
-                      </PaginationLink>
-                    </PaginationItem>
-                  ))}
-                {hasMore && (
-                  <PaginationItem>
-                    <PaginationEllipsis />
-                  </PaginationItem>
-                )}
-                <PaginationItem>
-                  <PaginationNext
-                    disabled={
-                      loading ||
-                      (!hasMore && cursorStack[currentPage] === undefined)
-                    }
-                    onClick={() => handleGoToPage(currentPage + 1)}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
+            <PaginationControls
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={totalCount}
+              pageSize={READER_PAGE_SIZE}
+              onPageChange={handleGoToPage}
+              disabled={loading}
+              compact
+            />
           </div>
         </Card>
 

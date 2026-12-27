@@ -133,6 +133,7 @@ export interface CursorPage<T> {
   items: T[];
   next_cursor: string | null;
   has_more: boolean;
+  total_count?: number | null;
 }
 
 export interface DigestCitation {
@@ -748,6 +749,7 @@ export class UlakClient {
   listEntries(params: {
     limit?: number;
     cursor?: string;
+    page?: number;
     feed_id?: string;
     niche_id?: string;
     category?: string;
@@ -760,6 +762,7 @@ export class UlakClient {
     const query = new URLSearchParams();
     if (params.limit) query.set("limit", String(params.limit));
     if (params.cursor) query.set("cursor", params.cursor);
+    if (params.page) query.set("page", String(params.page));
     if (params.feed_id) query.set("feed_id", params.feed_id);
     if (params.niche_id) query.set("niche_id", params.niche_id);
     if (params.category) query.set("category", params.category);
