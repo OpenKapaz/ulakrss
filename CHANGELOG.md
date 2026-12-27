@@ -4,6 +4,14 @@ All notable changes to **UlakRSS** will be documented in this file.
 
 This project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) and follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0-beta.3] - 2026-12-27
+
+### Added
+- **Reader & Feeds Full Pagination:** Added optional `page` and `total_count` support on `GET /api/v1/entries` (preserving cursor pagination for mobile/MCP clients) and built reusable `PaginationControls` with **First**, **Previous**, **Next**, and **Last** controls, always-visible first/last page numbers, and direct jump-to-page input across Reader and Feeds (#65).
+
+### Fixed
+- **AI Tagging Non-Thinking Mode & YAKE Fallback:** Scoped `extra_body={"chat_template_kwargs": {"enable_thinking": False}}` and `temperature=0.0` strictly to `LiteLLMClient.generate_tags()` for OpenAI-compatible/local endpoints (with automatic single retry without `extra_body` on `BadRequestError`, `<think>` block stripping, strict `list[str]` validation, default user AI config ordering, and YAKE fallback on errors or empty results for both global and per-user tagging) (#66).
+
 ## [1.1.0-beta.2] - 2026-12-24
 
 ### Fixed
