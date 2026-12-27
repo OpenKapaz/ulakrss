@@ -854,6 +854,7 @@ async def test_both_yake_and_ai_tagging_mode_end_to_end(
     alice.role = "main_admin"
     await db_session.commit()
     alice_headers = make_session_headers(test_settings, alice)
+    bob_headers = make_session_headers(test_settings, bob)
 
     feed = Feed(url="https://both-tag.example.com/rss.xml", title="Both Tag Feed")
     db_session.add(feed)
@@ -947,7 +948,10 @@ async def test_both_yake_and_ai_tagging_mode_end_to_end(
         headers=alice_headers,
     )
     assert assign_bob.status_code == 200
-    assert assign_bob.json()["effective_tagging_method"] == "both:qwen-tag"
+    assert assign_bob.json()["ai_group_name"] == "both-group"
+    bob_me = await client.get("/api/v1/auth/me", headers=bob_headers)
+    assert bob_me.status_code == 200
+    assert bob_me.json()["effective_tagging_method"] == "both:qwen-tag"
 
     # 4. Independent user (Alice) configures personal "both" mode
     u_cfg = await client.post(
