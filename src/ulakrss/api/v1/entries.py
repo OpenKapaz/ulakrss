@@ -9,6 +9,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.auth.dependencies import AuthContext, require_any_scope, require_scope
+from ulakrss.config import Settings, get_settings
 from ulakrss.db.models import Entry, Feed, Subscription, UserEntryState, utcnow
 from ulakrss.db.session import get_db_session
 from ulakrss.repositories.search import get_search_repository
@@ -17,18 +18,26 @@ from ulakrss.schemas.feeds import (
     BulkMarkReadRequest,
     BulkMarkReadResponse,
     EntryRead,
+    EntryRetagRead,
     EntryStateRead,
     EntryStateUpdate,
     EntryStatsRead,
     TagCountRead,
 )
+from ulakrss.services.ai.llm import LiteLLMClient, LLMClient
 from ulakrss.services.niches import (
     get_accessible_niche,
     get_user_accessible_feed_ids,
     resolve_niche_feed_ids,
 )
+from ulakrss.services.tagging import retag_single_entry_for_user
 
 router = APIRouter(prefix="/entries", tags=["entries"])
+
+
+def get_entry_retag_llm_client(settings: Settings = Depends(get_settings)) -> LLMClient:
+    """FastAPI dependency returning the LLMClient for single-article retagging."""
+    return LiteLLMClient(settings=settings)
 
 
 def _effective_entry_tags(entry: Entry, state: UserEntryState | None) -> list[str]:
@@ -543,3 +552,30 @@ async def update_entry_state(
         is_starred=state.is_starred,
         updated_at=state.updated_at,
     )
+
+
+@router.post("/{entry_id}/retag", response_model=EntryRetagRead)
+async def retag_entry(
+    entry_id: UUID,
+    auth: AuthContext = Depends(require_any_scope("feeds:write", "ai:write")),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+    llm_client: LLMClient = Depends(get_entry_retag_llm_client),
+) -> EntryRetagRead:
+    """Retag a single accessible article using the user's currently active YAKE/AI policy."""
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, auth.user.id)
+    if not accessible_feed_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found.")
+    stmt = select(Entry).where(Entry.id == entry_id, Entry.feed_id.in_(accessible_feed_ids))
+    entry = (await session.execute(stmt)).scalar_one_or_none()
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found.")
+
+    tags, method_used = await retag_single_entry_for_user(
+        session,
+        user=auth.user,
+        entry=entry,
+        settings=settings,
+        llm_client=llm_client,
+    )
+    return EntryRetagRead(entry_id=entry.id, tags=tags, method_used=method_used)

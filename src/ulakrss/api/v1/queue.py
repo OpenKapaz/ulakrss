@@ -10,12 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.auth.dependencies import AuthContext, require_any_scope
-from ulakrss.db.models import Dashboard, DashboardSnapshot, Entry, EntryArchive
+from ulakrss.db.models import Dashboard, DashboardSnapshot, Entry, EntryArchive, RetagJob
 from ulakrss.db.session import get_db_session
 from ulakrss.schemas.queue import QueueItemKind, QueueItemRead, QueueItemStatus, QueueListResponse
 from ulakrss.services.ai.dashboards import cancel_dashboard_snapshot
 from ulakrss.services.archive.service import cancel_entry_archive
 from ulakrss.services.niches import get_user_accessible_feed_ids
+from ulakrss.services.tagging import cancel_retag_job
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 
@@ -66,6 +67,27 @@ def _archive_to_queue_item(archive: EntryArchive, entry: Entry) -> QueueItemRead
     )
 
 
+def _retag_job_to_queue_item(job: RetagJob) -> QueueItemRead:
+    norm_status = _normalize_status(job.status)
+    failed_suffix = f" · {job.failed_entries} failed" if job.failed_entries > 0 else ""
+    subtitle = (
+        f"{job.processed_entries}/{job.total_entries} articles"
+        f" · batch size {job.batch_size}{failed_suffix}"
+    )
+    return QueueItemRead(
+        id=job.id,
+        kind="retag_batch",
+        title="Full Article Retag",
+        subtitle=subtitle,
+        status=norm_status,
+        target_id=job.id,
+        model_used=job.method_label,
+        error=job.error,
+        created_at=job.created_at,
+        cancellable=norm_status in _ACTIVE_STATUSES,
+    )
+
+
 @router.get("", response_model=QueueListResponse)
 async def list_queue(
     status_filter: Literal["active", "all"] = Query(default="all"),
@@ -95,9 +117,19 @@ async def list_queue(
         )
         arch_rows = list((await session.execute(arch_stmt)).all())
 
-    all_items: list[QueueItemRead] = [
-        _snapshot_to_queue_item(snap, dash) for snap, dash in snap_rows
-    ] + [_archive_to_queue_item(arch, entry) for arch, entry in arch_rows]
+    retag_stmt = (
+        select(RetagJob)
+        .where(RetagJob.user_id == auth.user.id)
+        .order_by(RetagJob.created_at.desc())
+        .limit(limit)
+    )
+    retag_rows = list((await session.execute(retag_stmt)).scalars().all())
+
+    all_items: list[QueueItemRead] = (
+        [_snapshot_to_queue_item(snap, dash) for snap, dash in snap_rows]
+        + [_archive_to_queue_item(arch, entry) for arch, entry in arch_rows]
+        + [_retag_job_to_queue_item(job) for job in retag_rows]
+    )
 
     active_count = sum(1 for item in all_items if item.status in _ACTIVE_STATUSES)
     if status_filter == "active":
@@ -146,6 +178,23 @@ async def cancel_queue_item(
         dashboard = await session.get(Dashboard, snapshot.dashboard_id)
         assert dashboard is not None
         return _snapshot_to_queue_item(snapshot, dashboard)
+
+    if kind == "retag_batch":
+        job, outcome = await cancel_retag_job(
+            session,
+            job_id=item_id,
+            user_id=auth.user.id,
+        )
+        if job is None or outcome == "not_found":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Queue item not found."
+            )
+        if outcome == "already_terminal":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Queue item already {job.status}.",
+            )
+        return _retag_job_to_queue_item(job)
 
     archive, outcome = await cancel_entry_archive(
         session,

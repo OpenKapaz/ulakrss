@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 import yake
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ulakrss.config import Settings, get_settings
@@ -18,6 +19,7 @@ from ulakrss.db.models import (
     AIGroup,
     Entry,
     GlobalAIConfig,
+    RetagJob,
     Subscription,
     SystemSettings,
     User,
@@ -32,6 +34,7 @@ from ulakrss.services.ai.llm import (
     build_litellm_model,
 )
 from ulakrss.services.ai.prompts import _neutralize_delimiters
+from ulakrss.services.niches import get_user_accessible_feed_ids
 
 logger = logging.getLogger(__name__)
 
@@ -441,3 +444,401 @@ async def resolve_effective_tagging_summary(session: AsyncSession, user: User) -
         return "yake"
     sys_settings = await session.get(SystemSettings, "default")
     return sys_settings.tagging_method if sys_settings is not None else "yake"
+
+
+async def resolve_user_effective_tagging_config(
+    session: AsyncSession,
+    user: User,
+    *,
+    settings: Settings | None = None,
+) -> tuple[str, ResolvedLLMConfig | None, int]:
+    """Resolve effective (method, llm_config, max_tags) for a user's active tagging policy."""
+    cfg_settings = settings or get_settings()
+    sys_settings = await session.get(SystemSettings, "default")
+    sys_max = max(1, min(int(sys_settings.tagging_max_tags), 10)) if sys_settings else 5
+
+    async def _resolve_system_policy(max_tags_override: int | None = None) -> tuple[
+        str, ResolvedLLMConfig | None, int
+    ]:
+        max_tags = max_tags_override if max_tags_override is not None else sys_max
+        if sys_settings is None or sys_settings.tagging_method != "ai":
+            return "yake", None, max_tags
+        resolved = await resolve_global_ai_config(
+            session,
+            config_id=sys_settings.tagging_ai_config_id or sys_settings.default_global_ai_config_id,
+            model_override=sys_settings.tagging_model_override,
+            settings=cfg_settings,
+        )
+        if resolved is None:
+            return "yake", None, max_tags
+        return "ai", resolved, max_tags
+
+    if is_user_ai_managed(user):
+        if user.ai_group_id is not None:
+            group = await session.get(AIGroup, user.ai_group_id)
+            if group is not None and group.tagging_method != "inherit":
+                if group.tagging_method == "yake":
+                    return "yake", None, sys_max
+                resolved_group = await resolve_global_ai_config(
+                    session,
+                    config_id=group.tagging_ai_config_id or group.ai_config_id,
+                    model_override=group.tagging_model_override,
+                    settings=cfg_settings,
+                )
+                if resolved_group is not None:
+                    return "ai", resolved_group, sys_max
+                return "yake", None, sys_max
+        return await _resolve_system_policy()
+
+    user_max = max(1, min(int(user.tagging_max_tags), 10))
+    if user.tagging_method == "yake":
+        return "yake", None, user_max
+
+    if user.tagging_method == "ai":
+        ai_stmt = select(UserAIConfig).where(UserAIConfig.user_id == user.id)
+        if user.tagging_ai_config_id is not None:
+            ai_stmt = ai_stmt.where(UserAIConfig.id == user.tagging_ai_config_id)
+        else:
+            ai_stmt = ai_stmt.order_by(
+                UserAIConfig.is_default.desc(), UserAIConfig.updated_at.desc()
+            ).limit(1)
+        cfg_row = (await session.execute(ai_stmt)).scalar_one_or_none()
+        if cfg_row is None:
+            return "yake", None, user_max
+        decrypted: str | None = None
+        if cfg_row.encrypted_api_key:
+            box = SecretBox.from_settings(cfg_settings)
+            decrypted = box.decrypt_secret(cfg_row.encrypted_api_key)
+        eff_model = (user.tagging_model_override or "").strip() or cfg_row.model_name
+        resolved_user = ResolvedLLMConfig(
+            provider=cfg_row.provider,
+            model_name=eff_model,
+            litellm_model=build_litellm_model(cfg_row.provider, eff_model),
+            base_url=cfg_row.base_url,
+            api_key=decrypted,
+        )
+        return "ai", resolved_user, user_max
+
+    return await _resolve_system_policy()
+
+
+async def _compute_entry_tags_for_config(
+    entry: Entry,
+    *,
+    method: str,
+    resolved_ai: ResolvedLLMConfig | None,
+    max_tags: int,
+    llm_client: TaggingLLMClient,
+) -> tuple[list[str], str]:
+    """Compute tags for an entry using the active method with automatic YAKE fallback."""
+    yake_fallback = extract_tags_yake(entry.title, entry.content_text, max_tags=max_tags)
+    if method != "ai" or resolved_ai is None:
+        return yake_fallback, "yake"
+
+    try:
+        ai_tags = await extract_tags_ai(
+            entry.title,
+            entry.content_text,
+            llm_config=resolved_ai,
+            llm_client=llm_client,
+            max_tags=max_tags,
+        )
+        if ai_tags:
+            return ai_tags, f"ai:{resolved_ai.model_name}"
+        return yake_fallback, "yake (fallback)"
+    except (LLMServiceError, Exception) as exc:
+        logger.warning(
+            "AI tagging failed for entry=%s; falling back to YAKE: %s",
+            entry.id,
+            exc,
+        )
+        return yake_fallback, "yake (fallback)"
+
+
+async def _upsert_user_entry_tags(
+    session: AsyncSession,
+    *,
+    user_id: UUID,
+    entry_id: UUID,
+    tags: list[str],
+    now: datetime | None = None,
+) -> None:
+    ts = now or utcnow()
+    state = await session.get(UserEntryState, (user_id, entry_id))
+    if state is None:
+        session.add(
+            UserEntryState(
+                user_id=user_id,
+                entry_id=entry_id,
+                is_read=False,
+                is_starred=False,
+                ai_tags=tags,
+                updated_at=ts,
+            )
+        )
+    else:
+        state.ai_tags = tags
+        state.updated_at = ts
+
+
+async def retag_single_entry_for_user(
+    session: AsyncSession,
+    *,
+    user: User,
+    entry: Entry,
+    settings: Settings | None = None,
+    llm_client: TaggingLLMClient | None = None,
+) -> tuple[list[str], str]:
+    """Retag a single article for user_id using their currently effective YAKE/AI policy."""
+    method, resolved_ai, max_tags = await resolve_user_effective_tagging_config(
+        session,
+        user,
+        settings=settings,
+    )
+    client = llm_client or LiteLLMClient(settings=settings)
+    tags, method_used = await _compute_entry_tags_for_config(
+        entry,
+        method=method,
+        resolved_ai=resolved_ai,
+        max_tags=max_tags,
+        llm_client=client,
+    )
+    await _upsert_user_entry_tags(session, user_id=user.id, entry_id=entry.id, tags=tags)
+    await session.commit()
+    return tags, method_used
+
+
+async def enqueue_full_retag_job(
+    session: AsyncSession,
+    user: User,
+    *,
+    batch_size: int = 15,
+) -> RetagJob:
+    """Create a pending batched full-retag job (deduped while an active job exists)."""
+    active_stmt = (
+        select(RetagJob)
+        .where(
+            RetagJob.user_id == user.id,
+            RetagJob.status.in_(("pending", "generating")),
+        )
+        .order_by(RetagJob.created_at.desc())
+        .limit(1)
+    )
+    existing = (await session.execute(active_stmt)).scalar_one_or_none()
+    if existing is not None:
+        return existing
+
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, user.id)
+    total_entries = 0
+    if accessible_feed_ids:
+        count_stmt = select(func.count(Entry.id)).where(Entry.feed_id.in_(accessible_feed_ids))
+        total_entries = int((await session.execute(count_stmt)).scalar_one())
+
+    method_label = await resolve_effective_tagging_summary(session, user)
+    now = utcnow()
+    job = RetagJob(
+        user_id=user.id,
+        status="completed" if total_entries == 0 else "pending",
+        method_label=method_label,
+        batch_size=max(1, min(int(batch_size), 100)),
+        total_entries=total_entries,
+        processed_entries=0,
+        failed_entries=0,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    return job
+
+
+async def cancel_retag_job(
+    session: AsyncSession,
+    *,
+    job_id: UUID,
+    user_id: UUID,
+) -> tuple[RetagJob | None, str]:
+    """Cancel a pending or mid-run batched retag job owned by user_id."""
+    stmt = select(RetagJob).where(RetagJob.id == job_id, RetagJob.user_id == user_id)
+    job = (await session.execute(stmt)).scalar_one_or_none()
+    if job is None:
+        return None, "not_found"
+    if job.status in ("completed", "failed"):
+        return job, "already_terminal"
+    if job.status == "cancelled":
+        return job, "already_cancelled"
+
+    job.status = "cancelled"
+    job.claim_token = None
+    job.claimed_at = None
+    job.lease_expires_at = None
+    job.updated_at = utcnow()
+    await session.commit()
+    await session.refresh(job)
+    return job, "cancelled"
+
+
+async def process_retag_job_batch(
+    session: AsyncSession,
+    job: RetagJob,
+    *,
+    settings: Settings | None = None,
+    llm_client: TaggingLLMClient | None = None,
+    claim_token: UUID | None = None,
+) -> RetagJob:
+    """Advance a claimed RetagJob by at most job.batch_size entries and persist cursor."""
+    job_id = job.id
+    user_id = job.user_id
+    batch_size = max(1, min(int(job.batch_size), 100))
+    prev_processed = job.processed_entries
+    prev_failed = job.failed_entries
+    prev_total = job.total_entries
+    cursor_published_at = job.cursor_published_at
+    cursor_entry_id = job.cursor_entry_id
+    expected_token = claim_token if claim_token is not None else job.claim_token
+    token_clause = (
+        RetagJob.claim_token == expected_token
+        if expected_token is not None
+        else RetagJob.claim_token.is_(None)
+    )
+
+    user = await session.get(User, user_id)
+    if user is None:
+        await session.execute(
+            update(RetagJob)
+            .where(RetagJob.id == job_id, RetagJob.status == "generating", token_clause)
+            .values(
+                status="failed",
+                error="User no longer exists.",
+                claim_token=None,
+                lease_expires_at=None,
+                updated_at=utcnow(),
+            )
+        )
+        await session.commit()
+        await session.refresh(job)
+        return job
+
+    accessible_feed_ids = await get_user_accessible_feed_ids(session, user.id)
+    if not accessible_feed_ids:
+        await session.execute(
+            update(RetagJob)
+            .where(RetagJob.id == job_id, RetagJob.status == "generating", token_clause)
+            .values(
+                status="completed",
+                claim_token=None,
+                lease_expires_at=None,
+                updated_at=utcnow(),
+            )
+        )
+        await session.commit()
+        await session.refresh(job)
+        return job
+
+    stmt = select(Entry).where(Entry.feed_id.in_(accessible_feed_ids))
+    if cursor_published_at is not None and cursor_entry_id is not None:
+        stmt = stmt.where(
+            or_(
+                Entry.published_at < cursor_published_at,
+                and_(
+                    Entry.published_at == cursor_published_at,
+                    Entry.id < cursor_entry_id,
+                ),
+            )
+        )
+    stmt = stmt.order_by(Entry.published_at.desc(), Entry.id.desc()).limit(batch_size + 1)
+    rows = list((await session.execute(stmt)).scalars().all())
+    has_more = len(rows) > batch_size
+    batch = rows[:batch_size]
+
+    if not batch:
+        await session.execute(
+            update(RetagJob)
+            .where(RetagJob.id == job_id, RetagJob.status == "generating", token_clause)
+            .values(
+                status="completed",
+                claim_token=None,
+                lease_expires_at=None,
+                updated_at=utcnow(),
+            )
+        )
+        await session.commit()
+        await session.refresh(job)
+        return job
+
+    method, resolved_ai, max_tags = await resolve_user_effective_tagging_config(
+        session,
+        user,
+        settings=settings,
+    )
+    client = llm_client or LiteLLMClient(settings=settings)
+
+    batch_processed = 0
+    batch_failed = 0
+    last_entry: Entry | None = None
+    now = utcnow()
+
+    for entry in batch:
+        live_status = (
+            await session.execute(select(RetagJob.status).where(RetagJob.id == job_id))
+        ).scalar_one_or_none()
+        if live_status == "cancelled":
+            await session.commit()
+            await session.refresh(job)
+            return job
+
+        try:
+            tags, _method_used = await _compute_entry_tags_for_config(
+                entry,
+                method=method,
+                resolved_ai=resolved_ai,
+                max_tags=max_tags,
+                llm_client=client,
+            )
+            await _upsert_user_entry_tags(
+                session,
+                user_id=user_id,
+                entry_id=entry.id,
+                tags=tags,
+                now=now,
+            )
+        except Exception:
+            logger.exception("Unexpected error retagging entry=%s in job=%s", entry.id, job_id)
+            batch_failed += 1
+        last_entry = entry
+        batch_processed += 1
+
+    new_processed = prev_processed + batch_processed
+    new_failed = prev_failed + batch_failed
+    new_status = "pending" if has_more else "completed"
+    values: dict[str, object] = {
+        "status": new_status,
+        "processed_entries": new_processed,
+        "failed_entries": new_failed,
+        "total_entries": max(prev_total, new_processed),
+        "claim_token": None,
+        "lease_expires_at": None,
+        "updated_at": utcnow(),
+    }
+    if last_entry is not None:
+        values["cursor_published_at"] = last_entry.published_at
+        values["cursor_entry_id"] = last_entry.id
+
+    res = await session.execute(
+        update(RetagJob)
+        .where(RetagJob.id == job_id, RetagJob.status == "generating", token_clause)
+        .values(**values)
+    )
+    if res.rowcount != 1:
+        logger.warning(
+            "Expired or cancelled claim for retag_job=%s; discarding batch state update.",
+            job_id,
+        )
+        await session.rollback()
+        await session.refresh(job)
+        return job
+
+    await session.commit()
+    await session.refresh(job)
+    return job

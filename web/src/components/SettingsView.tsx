@@ -74,6 +74,7 @@ export function SettingsView({
   const [tagMaxTags, setTagMaxTags] = useState("5");
   const [savingTagging, setSavingTagging] = useState(false);
   const [retagging, setRetagging] = useState(false);
+  const [queuingFullRetag, setQueuingFullRetag] = useState(false);
 
   const isManaged = currentUser.ai_managed_by_admin;
 
@@ -129,6 +130,25 @@ export function SettingsView({
       onNotice((err as Error).message);
     } finally {
       setRetagging(false);
+    }
+  }
+
+  async function handleQueueFullRetag() {
+    setQueuingFullRetag(true);
+    try {
+      const job = await apiClient.queueFullRetag(15);
+      await onReload();
+      if (job.total_entries === 0) {
+        onNotice("No articles available to retag.");
+      } else {
+        onNotice(
+          `Queued full retag for ${job.total_entries} article(s) in batches of ${job.batch_size} (${job.method_label}). Track progress in Queue.`,
+        );
+      }
+    } catch (err) {
+      onNotice((err as Error).message);
+    } finally {
+      setQueuingFullRetag(false);
     }
   }
 
@@ -265,6 +285,20 @@ export function SettingsView({
                 <span className="text-xs text-muted-foreground">Effective Tagging Method</span>
                 <Badge variant="outline">{currentUser.effective_tagging_method}</Badge>
               </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={queuingFullRetag}
+                onClick={() => void handleQueueFullRetag()}
+              >
+                {queuingFullRetag ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Tags className="size-3.5" />
+                )}
+                Queue Full Retag (All Articles)
+              </Button>
             </CardContent>
           </Card>
         ) : (
@@ -547,6 +581,20 @@ export function SettingsView({
                   <RefreshCw className="size-3.5" />
                 )}
                 Retag Recent Articles
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={queuingFullRetag}
+                onClick={() => void handleQueueFullRetag()}
+              >
+                {queuingFullRetag ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Tags className="size-3.5" />
+                )}
+                Queue Full Retag (All Articles)
               </Button>
             </div>
           </form>

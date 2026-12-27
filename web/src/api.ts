@@ -324,7 +324,7 @@ export interface APIToken {
   token?: string;
 }
 
-export type QueueItemKind = "dashboard_digest" | "pdf_archive";
+export type QueueItemKind = "dashboard_digest" | "pdf_archive" | "retag_batch";
 export type QueueItemStatus = "pending" | "generating" | "completed" | "failed" | "cancelled";
 
 export interface QueueItem {
@@ -343,6 +343,25 @@ export interface QueueItem {
 export interface QueueListResponse {
   active_count: number;
   items: QueueItem[];
+}
+
+export interface EntryRetagResponse {
+  entry_id: string;
+  tags: string[];
+  method_used: string;
+}
+
+export interface RetagJob {
+  id: string;
+  status: QueueItemStatus;
+  method_label: string;
+  batch_size: number;
+  total_entries: number;
+  processed_entries: number;
+  failed_entries: number;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ArchivedChatSource {
@@ -981,6 +1000,19 @@ export class UlakClient {
   retagUserEntries(): Promise<{ tagged_count: number }> {
     return this.request<{ tagged_count: number }>("/api/v1/ai-configs/tagging/retag", {
       method: "POST",
+    });
+  }
+
+  retagEntry(entryId: string): Promise<EntryRetagResponse> {
+    return this.request<EntryRetagResponse>(`/api/v1/entries/${entryId}/retag`, {
+      method: "POST",
+    });
+  }
+
+  queueFullRetag(batchSize = 15): Promise<RetagJob> {
+    return this.request<RetagJob>("/api/v1/ai-configs/tagging/retag-all", {
+      method: "POST",
+      body: JSON.stringify({ batch_size: batchSize }),
     });
   }
 

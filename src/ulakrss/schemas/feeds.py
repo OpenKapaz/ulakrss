@@ -148,3 +148,9 @@ class EntryStatsRead(BaseModel):
     total_starred: int
     unread_by_feed: dict[str, int] = Field(default_factory=dict)
     unread_by_category: dict[str, int] = Field(default_factory=dict)
+
+
+class EntryRetagRead(BaseModel):
+    entry_id: UUID
+    tags: list[str] = Field(default_factory=list)
+    method_used: str

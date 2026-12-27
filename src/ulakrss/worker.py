@@ -8,13 +8,15 @@ import signal
 from contextlib import suppress
 
 from ulakrss.config import Settings, get_settings
-from ulakrss.db.models import DashboardSnapshot, EntryArchive, Feed
+from ulakrss.db.models import DashboardSnapshot, EntryArchive, Feed, RetagJob
 from ulakrss.db.session import DatabaseManager
 from ulakrss.repositories.jobs import (
     claim_due_feeds,
     claim_pending_archives,
+    claim_pending_retag_jobs,
     claim_pending_snapshots,
     reclaim_stale_jobs,
+    reclaim_stale_retag_jobs,
 )
 from ulakrss.services.ai.dashboards import enqueue_due_scheduled_dashboards, generate_snapshot
 from ulakrss.services.ai.llm import LLMClient
@@ -22,6 +24,7 @@ from ulakrss.services.archive.pdf import PDFRenderer
 from ulakrss.services.archive.service import process_entry_archive
 from ulakrss.services.archive.storage import StorageBackend
 from ulakrss.services.poller import PollResult, poll_feed
+from ulakrss.services.tagging import TaggingLLMClient, process_retag_job_batch
 
 logger = logging.getLogger("ulakrss.worker")
 
@@ -156,23 +159,72 @@ async def run_archive_cycle(
     return processed
 
 
+async def run_retag_cycle(
+    db: DatabaseManager,
+    *,
+    settings: Settings | None = None,
+    llm_client: TaggingLLMClient | None = None,
+    batch_size: int = 2,
+) -> list[RetagJob]:
+    """Claim pending batched retag jobs and advance each by one batch."""
+    cfg = settings or get_settings()
+    async with db.session_factory() as claim_session:
+        claimed = await claim_pending_retag_jobs(
+            claim_session,
+            limit=batch_size,
+            lease_seconds=cfg.worker_stale_job_seconds,
+        )
+
+    if not claimed:
+        return []
+
+    processed: list[RetagJob] = []
+    for claimed_job in claimed:
+        async with db.session_factory() as work_session:
+            job = await work_session.get(RetagJob, claimed_job.id)
+            if job is None:
+                continue
+            result = await process_retag_job_batch(
+                work_session,
+                job,
+                settings=cfg,
+                llm_client=llm_client,
+                claim_token=claimed_job.claim_token,
+            )
+            processed.append(result)
+            logger.info(
+                "Processed retag_job=%s user=%s status=%s progress=%d/%d",
+                result.id,
+                result.user_id,
+                result.status,
+                result.processed_entries,
+                result.total_entries,
+            )
+    return processed
+
+
 async def run_reclaim_cycle(
     db: DatabaseManager,
     *,
     settings: Settings | None = None,
 ) -> tuple[int, int]:
-    """Fail snapshots and archives left stuck in 'generating' by crashed workers."""
+    """Fail stuck snapshots/archives and re-queue expired batched retag jobs."""
     cfg = settings or get_settings()
     async with db.session_factory() as session:
         reclaimed_snapshots, reclaimed_archives = await reclaim_stale_jobs(
             session,
             stale_after_seconds=cfg.worker_stale_job_seconds,
         )
-    if reclaimed_snapshots or reclaimed_archives:
+        reclaimed_retags = await reclaim_stale_retag_jobs(
+            session,
+            stale_after_seconds=cfg.worker_stale_job_seconds,
+        )
+    if reclaimed_snapshots or reclaimed_archives or reclaimed_retags:
         logger.warning(
-            "Reclaimed stale worker jobs: snapshots=%d archives=%d",
+            "Reclaimed stale worker jobs: snapshots=%d archives=%d retag_jobs=%d",
             reclaimed_snapshots,
             reclaimed_archives,
+            reclaimed_retags,
         )
     return reclaimed_snapshots, reclaimed_archives
 
@@ -223,7 +275,20 @@ async def run_worker_forever(settings: Settings | None = None) -> None:
             except Exception:
                 logger.exception("Unhandled error during worker archive cycle.")
 
+            retag_has_more = False
+            try:
+                retag_results = await run_retag_cycle(db, settings=cfg)
+                if any(job.status == "pending" for job in retag_results):
+                    retag_has_more = True
+            except Exception:
+                logger.exception("Unhandled error during worker retag cycle.")
+
             if has_backlog:
+                continue
+            if retag_has_more:
+                # Brief yield between retag batches so interactive chat/feeds stay responsive.
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(stop_event.wait(), timeout=1.0)
                 continue
 
             with suppress(TimeoutError):
